@@ -122,6 +122,7 @@
     <div id="dfReleaseNotice" class="df-release-notice hidden" role="status">
       <span id="dfReleaseNoticeText">A new release is available.</span>
       <a id="dfReleaseNoticeLink" href="https://github.com/ilan4ever/Dflash-Console/releases/latest" target="_blank" rel="noopener">View release</a>
+      <button class="lm-btn df-btn-accent small hidden" type="button" id="dfReleaseNoticeUpdate">Update now</button>
     </div>
 
       <header class="df-pagehead">
@@ -2153,6 +2154,29 @@ try {
         <div class="lm-modal-footer df-update-footer">
           <button class="lm-btn ghost" type="button" id="desktopUpdateLater">Later</button>
           <button class="lm-btn df-btn-accent" type="button" id="desktopUpdateInstall">Upgrade now</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Linux (Git checkout): update to a GitHub release and restart. -->
+  <div class="lm-modal df-update-modal" id="serverUpdateModal" aria-hidden="true" data-no-dismiss="1">
+    <div class="lm-modal-backdrop">
+      <div class="lm-modal-dialog df-update-dialog" role="dialog" aria-modal="true" aria-labelledby="serverUpdateTitle">
+        <div class="lm-modal-head df-update-head">
+          <div>
+            <div class="df-update-kicker">DFlash Console update</div>
+            <h2 id="serverUpdateTitle">A new version is available</h2>
+          </div>
+        </div>
+        <div class="df-update-body">
+          <p id="serverUpdateMessage">DFlash Console downloads it, installs it, and restarts. Loaded models reload afterwards.</p>
+          <p class="lm-setting-desc df-update-notes hidden" id="serverUpdateProgress" role="status"></p>
+        </div>
+        <div class="lm-modal-footer df-update-footer">
+          <a class="lm-btn ghost" id="serverUpdateNotes" href="https://github.com/ilan4ever/Dflash-Console/releases/latest" target="_blank" rel="noopener">What's new</a>
+          <button class="lm-btn ghost" type="button" id="serverUpdateLater">Later</button>
+          <button class="lm-btn df-btn-accent" type="button" id="serverUpdateInstall">Update now</button>
         </div>
       </div>
     </div>

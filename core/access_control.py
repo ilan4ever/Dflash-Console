@@ -124,6 +124,8 @@ CONSOLE_KEY_DOWNLOAD_ROUTES = (
 CONSOLE_LOCAL_ONLY_ROUTES = (
     # stops the Console
     'POST /api/shutdown',
+    # updates the code and restarts the Console (Linux Git checkout)
+    'POST /api/self-update',
     # file browsing and file operations outside the model libraries
     'GET /api/fs/browse',
     'POST /api/fs/reveal',  # also starts the file manager
@@ -170,6 +172,7 @@ CONSOLE_SESSION_ROUTES = (
     'DELETE /api/security/keys/{key_id}',
     # app info and settings
     'GET /api/release-notice',
+    'GET /api/self-update',
     'GET /api/config',
     'PUT /api/config',
     'GET /api/gateway',

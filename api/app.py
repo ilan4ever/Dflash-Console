@@ -1163,8 +1163,44 @@ async def health() -> dict[str, Any]:
 async def release_notice() -> dict[str, Any]:
     """Tell a cloned or pip-run server when GitHub has a newer release."""
     from core.release_notice import release_notice as build_release_notice
+    from core.self_update import can_self_update
 
-    return await asyncio.to_thread(build_release_notice)
+    notice = await asyncio.to_thread(build_release_notice)
+    notice['can_self_update'] = can_self_update(ROOT)
+    if notice['can_self_update'] and notice.get('update_available'):
+        notice['message'] = f"DFlash Console {notice.get('latest_version')} is available."
+    return notice
+
+
+@app.get('/api/self-update')
+async def self_update_status() -> dict[str, Any]:
+    """Progress of "Update now" on a Linux Git checkout."""
+    from core.self_update import can_self_update, read_status
+
+    return {'success': True, 'can_self_update': can_self_update(ROOT),
+            'current_version': APP_VERSION, **read_status(ROOT)}
+
+
+@app.post('/api/self-update')
+async def self_update_start(request: Request) -> dict[str, Any]:
+    """Update a Linux Git checkout to a GitHub release, then restart."""
+    from core.self_update import start_self_update
+
+    body = await request.json() if (await request.body()) else {}
+    version = str((body or {}).get('version') or '').strip()
+    if not version:
+        from core.release_notice import release_notice as build_release_notice
+
+        notice = await asyncio.to_thread(build_release_notice, force=True)
+        if not notice.get('update_available'):
+            raise HTTPException(status_code=409, detail='DFlash Console is already up to date.')
+        version = str(notice.get('latest_version') or '')
+    try:
+        return await asyncio.to_thread(start_self_update, ROOT, version)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post('/api/shutdown')

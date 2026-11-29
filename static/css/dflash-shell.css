@@ -6473,6 +6473,19 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop:is(.ready, .loading, .eje
   white-space: nowrap;
 }
 
+.df-shell .df-release-notice .lm-btn {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.df-shell .df-release-notice .lm-btn.hidden {
+  display: none;
+}
+
+.df-shell .df-update-notes.df-update-failed {
+  color: #fca5a5;
+}
+
 .df-shell .lm-engine-page-notice {
   margin: 0 0 12px;
   padding: 12px 14px;
