@@ -103,16 +103,27 @@
     const until = Date.now() + RESTART_WAIT_MS;
     while (Date.now() < until) {
       await wait(POLL_MS);
+      // /api/health exists in every version; /api/self-update may not exist
+      // in the version being installed.
+      let health = null;
+      try {
+        health = await api('/api/health', { timeoutMs: 5000 });
+      } catch {
+        // The server is restarting.
+      }
+      if (health?.version === version) return { ok: true };
+      if (!health) {
+        setProgress('Restarting DFlash Console…');
+        continue;
+      }
       let status = null;
       try {
         status = await api('/api/self-update', { timeoutMs: 5000 });
       } catch {
-        // The server is restarting.
+        // Not there, or restarting.
       }
-      if (status?.current_version === version) return { ok: true };
       if (status?.state === 'failed') return { ok: false, message: status.message };
       if (status?.message) setProgress(status.message);
-      else if (!status) setProgress('Restarting DFlash Console…');
     }
     return { ok: false, message: 'DFlash Console did not come back with the new version. See logs/self-update.log.' };
   }
