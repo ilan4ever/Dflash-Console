@@ -33,7 +33,7 @@ from pathlib import Path
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 CONSOLE_ROOT = Path(r"C:\dev\Dflash-Console")
-ONEVOICE_ROOT = Path(r"C:\dev\OneVoice")
+ONEVOICE_ROOT = Path(r"C:\dev\OneVoice-AI-NEW\legacy")  # its memory\users is a junction into data\users
 DEFAULT_SERVER_ID = "gemma-31b-it-quant-dflash"
 DEFAULT_TEST_PORT = 8199
 GiB = 1024 ** 3
@@ -702,7 +702,7 @@ def parse_args(argv=None):
     ap.add_argument("--prompts-file", help="JSONL replay set (kind,name,messages,max_tokens) instead of capture")
     ap.add_argument("--system-prompt-file", help="exact OneVoice system prompt text to use for chat prompts")
     ap.add_argument("--fluent-count", type=int, default=4)
-    ap.add_argument("--onevoice-url", default="http://127.0.0.1:8890")
+    ap.add_argument("--onevoice-url", default="http://127.0.0.1:9890")
     ap.add_argument("--min-quiet-minutes", type=float, default=10.0)
     ap.add_argument("--max-gpu-util", type=float, default=20.0)
     ap.add_argument("--allow-onevoice-down", action="store_true")

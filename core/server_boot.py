@@ -24,12 +24,15 @@ from core.memory_guardrails import plan_engine_gpu_launch
 from core.log_utils import rotate_log
 from core.model_presets import (
     dflash_draft_disabled,
+    effective_server_profile,
+    flash_attention_on,
     infer_profile_from_path,
     model_id_from_path,
     preset_path_for,
     profile_requires_draft,
     profile_uses_jinja,
     sanitize_preset_model_id,
+    server_cache_types,
     write_server_preset,
 )
 from core.runtimes import runtime_process_identity_tokens
@@ -577,6 +580,7 @@ def _launch_signature(
     load = normalize_load_settings(server.get('load_settings'))
     hardware = normalize_hardware_settings((cfg or {}).get('hardware_settings'))
     infer = normalize_inference_settings(server.get('inference_settings'))
+    _cache_k, cache_v = server_cache_types(server, effective_server_profile(server, cfg=cfg))
     return {
         'context': int(server.get('context_size') or 8192),
         'main_gpu': int(launch.get('main_gpu') or 0),
@@ -588,7 +592,8 @@ def _launch_signature(
         'cpu_threads': int(load.get('cpu_threads') or 9),
         'eval_batch_size': int(load.get('eval_batch_size') or 2048),
         'physical_batch_size': int(load.get('physical_batch_size') or 512),
-        'flash_attention': bool(load.get('flash_attention', True)),
+        # Same rule as the preset: the router's --flash-attn wins over the preset's fa.
+        'flash_attention': flash_attention_on(load, cache_v),
         'parallel_slots': effective_parallel_slots(server),
         'offload_kv_cache_to_gpu': hardware.get('offload_kv_cache_to_gpu') is not False,
         'model_id': str(server.get('model_id') or ''),
