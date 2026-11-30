@@ -1092,6 +1092,11 @@ def _classify_app(*, process_name: str, command_line: str, parent_name: str) -> 
     return 'unknown', base or 'Unknown app'
 
 
+_ONEVOICE_NAMED_PROCESS = re.compile(
+    r'(?:^|/)(?P<role>[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*?)-OneVoice-AI(?:\.exe)?$', re.I,
+)
+
+
 def _onevoice_component_identity(
     *,
     process_name: str,
@@ -1106,6 +1111,13 @@ def _onevoice_component_identity(
     classify a workload as OneVoice when its command line contains an
     unmistakable worker name or OneVoice path.
     """
+    # OneVoice runs each small model under its own program name, "<Role>-OneVoice-AI.exe"
+    # (OneVoice's onevoice/process_names.py): STT, TTS, Docs-Embed, Memory-Embed, ...
+    named = _ONEVOICE_NAMED_PROCESS.search(str(process_name or '').replace('\\', '/'))
+    if named:
+        role = named.group('role')
+        return f'onevoice.{role.lower()}', f"{role.replace('-', ' ')} OneVoice AI", role.lower()
+
     hay = f'{process_name} {command_line} {parent_name}'.lower().replace('\\', '/')
     if not re.search(r'onevoice|speak_stt|speech_hermes|fluent_conversation|free_speak', hay):
         return None

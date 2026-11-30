@@ -671,3 +671,21 @@ def test_start_router_listener_joins_an_in_progress_boot(monkeypatch):
     assert result['value']['success'] is True
     assert result['value']['joined_boot'] is True
 
+
+
+def test_launch_turns_flash_attention_on_for_a_quantized_cache():
+    # The router's --flash-attn wins over the preset's fa, so the launch must follow the
+    # same rule: a q4_0/q8_0 V cache cannot boot with flash attention off.
+    entry = {
+        'id': 'nomic-embed', 'profile': 'nomic-embed', 'port': 8891, 'context_size': 2048,
+        'load_settings': {'flash_attention': False},
+    }
+    assert server_boot._launch_signature(entry, {})['flash_attention'] is True
+
+
+def test_launch_keeps_flash_attention_off_for_an_f16_cache():
+    entry = {
+        'id': 'e4b', 'profile': 'gemma-ar', 'port': 8100, 'draft_path': 'C:/m/gemma-e4b-MTP.gguf',
+        'load_settings': {'flash_attention': False},
+    }
+    assert server_boot._launch_signature(entry, {})['flash_attention'] is False

@@ -30,6 +30,24 @@ PROFILE_CACHE_TYPES = {
 }
 
 
+UNQUANTIZED_CACHE_TYPES = {'f16', 'f32', 'bf16'}
+
+
+def server_cache_types(server: dict[str, Any], profile: str | None = None) -> tuple[str, str]:
+    """KV cache types (K, V) an engine loads with; the preset and the launch both use this."""
+    profile = str(profile or server.get('profile') or '').strip()
+    # MTP + quantized V-cache requires flash_attn; Unsloth wants fa off for E4B MTP, so use f16 KV.
+    if is_mtp_draft_path(str(server.get('draft_path') or '').strip()):
+        return ('f16', 'f16')
+    return PROFILE_CACHE_TYPES.get(profile, ('q4_0', 'q4_0'))
+
+
+def flash_attention_on(load: dict[str, Any], cache_v: str) -> bool:
+    """Flash attention as the user set it, but always on for a quantized V cache:
+    llama.cpp refuses to boot otherwise ("quantized V cache requires flash_attn to be enabled")."""
+    return bool(load.get('flash_attention', True)) or str(cache_v).lower() not in UNQUANTIZED_CACHE_TYPES
+
+
 def profile_uses_jinja(profile: str | None) -> bool:
     """TranslateGemma uses a structured template; llama-server jinja breaks on normal chat."""
     return str(profile or '').strip().lower() != 'translategemma'
@@ -263,14 +281,11 @@ def write_server_preset(
         context_size=server.get('context_size'),
         required_gb=required_gb,
     )
-    cache_k, cache_v = PROFILE_CACHE_TYPES.get(preset_profile, ('q4_0', 'q4_0'))
+    cache_k, cache_v = server_cache_types(server, preset_profile)
     hardware = normalize_hardware_settings((cfg or {}).get('hardware_settings'))
 
     target_path_resolved = str(target_path or server.get('target_path') or '').strip()
     draft_path_resolved = str(server.get('draft_path') or '').strip()
-    # MTP + quantized V-cache requires flash_attn; Unsloth wants fa off for E4B MTP, so use f16 KV.
-    if is_mtp_draft_path(draft_path_resolved):
-        cache_k, cache_v = ('f16', 'f16')
     if target_path_resolved and not Path(target_path_resolved).expanduser().is_file():
         target_path_resolved = ''
     if draft_path_resolved and not Path(draft_path_resolved).expanduser().is_file():
@@ -353,9 +368,7 @@ def write_server_preset(
         f"t = {int(load.get('cpu_threads') or 9)}",
         f"b = {int(load.get('eval_batch_size') or 2048)}",
         f"ub = {int(load.get('physical_batch_size') or 512)}",
-        # Quantized V cache cannot boot with flash attention off
-        # ("quantized V cache requires flash_attn to be enabled").
-        f"fa = {'on' if (load.get('flash_attention', True) or str(cache_v).lower() not in {'f16', 'f32', 'bf16'}) else 'off'}",
+        f"fa = {'on' if flash_attention_on(load, cache_v) else 'off'}",
         f"jinja = {'true' if use_jinja else 'false'}",
         'mlock = true',
         f"main-gpu = {int(launch.get('main_gpu') or 0)}",
