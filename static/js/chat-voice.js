@@ -12,9 +12,16 @@
 
   const $ = (id) => document.getElementById(id);
 
+  // Dictation and read-aloud have their own label by the mic: the chat's
+  // status line is rewritten by model updates and would hide these messages.
   function setStatus(text) {
-    const el = $('chatStatus');
-    if (el) el.textContent = text || '';
+    const el = $('chatDictationStatus');
+    if (!el) return;
+    const value = String(text || '');
+    el.textContent = value;
+    el.hidden = !value;
+    el.classList.toggle('is-listening', /^Listening/.test(value));
+    el.classList.toggle('is-waiting', /ready|Finishing|Loading/i.test(value));
   }
 
   async function getJson(url, options = {}) {
@@ -351,7 +358,9 @@
       const model = await findStt();
       if (!model) return;
       // Record at once; the model loads meanwhile (first time only, a few seconds).
-      sttReady = model === true ? null : loadStt(model);
+      // Reuse a load already started when the Chat page opened.
+      if (!sttReady && model !== true) sttReady = loadStt(model);
+      if (model === true) sttReady = null;
       sttReady?.catch(() => {});
       await startRecording();
     } catch (err) {
@@ -437,7 +446,36 @@
     }
   }
 
+  /** Load the dictation model in the background when Chat opens. */
+  let warming = false;
+  async function warmStt() {
+    if (warming || sttReady || recording) return;
+    warming = true;
+    try {
+      const st = await speechStatus();
+      sttRuntime = st.stt?.runtime || sttRuntime;
+      const model = st.stt?.models?.[0];
+      if (st.stt?.loaded || !model || sttReady) return;
+      const load = loadStt(model);
+      sttReady = load;
+      load.catch(() => {}).finally(() => { if (sttReady === load && !recording) sttReady = null; });
+    } catch (_err) {
+      /* the mic button will try again */
+    } finally {
+      warming = false;
+    }
+  }
+
+  function watchChatView() {
+    const view = document.querySelector('.lm-view[data-view="chat"]');
+    if (!view) return;
+    const check = () => { if (view.classList.contains('active')) void warmStt(); };
+    new MutationObserver(check).observe(view, { attributes: true, attributeFilter: ['class'] });
+    check();
+  }
+
   function bind() {
+    watchChatView();
     micButton()?.addEventListener('click', () => void onMic());
     $('chatTextClearBtn')?.addEventListener('click', () => {
       const input = $('chatInput');

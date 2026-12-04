@@ -319,7 +319,9 @@ class FasterWhisperRuntimeAdapter:
             return {'success': False, 'error': f'could not start faster-whisper worker: {exc}'}
         log_file.close()
 
-        deadline = time.monotonic() + 45.0
+        # Python + CTranslate2 start can take a while when the Console is busy
+        # right after a start (catalog scans): 45 s was not always enough.
+        deadline = time.monotonic() + 120.0
         while time.monotonic() < deadline:
             if _tcp_open(host, port):
                 with _STATE_LOCK:
