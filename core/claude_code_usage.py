@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -56,50 +57,90 @@ def _parse_ts(value: Any) -> float | None:
         return None
 
 
+# path -> (bytes parsed so far, rows from those bytes).  Session logs only grow,
+# so a later call reads just the lines appended since the last one.
+_CACHE: dict[str, tuple[int, list[dict[str, Any]]]] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _parse_lines(data: bytes, project: str, session: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for raw in data.splitlines():
+        if b'"usage"' not in raw:
+            continue
+        try:
+            entry = json.loads(raw.decode('utf-8', errors='replace'))
+        except json.JSONDecodeError:
+            continue
+        message = entry.get('message') if isinstance(entry, dict) else None
+        if not isinstance(message, dict) or not isinstance(message.get('usage'), dict):
+            continue
+        if str(message.get('model') or '') == '<synthetic>':
+            continue
+        ts = _parse_ts(entry.get('timestamp'))
+        usage = message['usage']
+        row: dict[str, Any] = {
+            'key': f"{message.get('id') or ''}:{entry.get('requestId') or ''}",
+            'ts': ts,
+            'day': time.strftime('%Y-%m-%d', time.localtime(ts)) if ts else '',
+            'model': str(message.get('model') or ''),
+            'project': str(entry.get('cwd') or project),
+            'session': session,
+        }
+        for field in FIELDS:
+            row[field] = _as_int(usage.get(field))
+        rows.append(row)
+    return rows
+
+
+def _file_rows(file: Path, size: int) -> list[dict[str, Any]]:
+    """Rows of one session log, reading only bytes not parsed before."""
+    key = str(file)
+    with _CACHE_LOCK:
+        done, rows = _CACHE.get(key, (0, []))
+        if size < done:  # file was replaced or truncated: start over
+            done, rows = 0, []
+        if size > done:
+            try:
+                with file.open('rb') as fh:
+                    fh.seek(done)
+                    data = fh.read(size - done)
+            except OSError:
+                return rows
+            # Leave a half-written last line for the next call.
+            end = data.rfind(b'\n') + 1
+            if end:
+                rows = rows + _parse_lines(data[:end], file.parent.name, file.stem)
+                done += end
+            _CACHE[key] = (done, rows)
+        return rows
+
+
 def iter_usage_rows(roots: Iterable[Path] | None = None, *, since: float | None = None) -> Iterator[dict[str, Any]]:
     """Yield one row per assistant message with token usage, newest files last."""
     seen_ids: set[str] = set()
     for root in roots if roots is not None else default_roots():
-        files = sorted(Path(root).glob('*/*.jsonl'), key=lambda p: p.stat().st_mtime)
-        for file in files:
-            if since is not None and file.stat().st_mtime < since:
-                continue
-            project = file.parent.name
+        stats = []
+        for file in Path(root).glob('*/*.jsonl'):
             try:
-                fh = file.open('r', encoding='utf-8', errors='replace')
+                st = file.stat()
             except OSError:
                 continue
-            with fh:
-                for line in fh:
-                    if '"usage"' not in line:
-                        continue
-                    try:
-                        entry = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    message = entry.get('message') if isinstance(entry, dict) else None
-                    if not isinstance(message, dict) or not isinstance(message.get('usage'), dict):
-                        continue
-                    key = f"{message.get('id') or ''}:{entry.get('requestId') or ''}"
-                    if key != ':' and key in seen_ids:
-                        continue
-                    seen_ids.add(key)
-                    ts = _parse_ts(entry.get('timestamp'))
-                    if since is not None and ts is not None and ts < since:
-                        continue
-                    usage = message['usage']
-                    row: dict[str, Any] = {
-                        'ts': ts,
-                        'day': time.strftime('%Y-%m-%d', time.localtime(ts)) if ts else '',
-                        'model': str(message.get('model') or ''),
-                        'project': str(entry.get('cwd') or project),
-                        'session': file.stem,
-                    }
-                    for field in FIELDS:
-                        row[field] = _as_int(usage.get(field))
-                    if row['model'] == '<synthetic>':
-                        continue
-                    yield row
+            stats.append((st.st_mtime, st.st_size, file))
+        for mtime, size, file in sorted(stats, key=lambda t: t[0]):
+            if since is not None and mtime < since:
+                continue
+            for cached in _file_rows(file, size):
+                key = cached['key']
+                if key != ':' and key in seen_ids:
+                    continue
+                seen_ids.add(key)
+                ts = cached['ts']
+                if since is not None and ts is not None and ts < since:
+                    continue
+                row = dict(cached)
+                del row['key']
+                yield row
 
 
 def summarize(rows: Iterable[dict[str, Any]], *, by: Iterable[str] = ('day',)) -> dict[str, Any]:

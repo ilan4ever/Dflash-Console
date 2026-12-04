@@ -40,3 +40,18 @@ def test_since_filter_and_missing_roots(tmp_path):
     assert list(ccu.iter_usage_rows([tmp_path / 'p'], since=1_700_000_000)) == []
     assert list(ccu.iter_usage_rows([tmp_path / 'nope'])) == []
     assert ccu.summarize([], by=['bogus'])['by'] == ['day']
+
+
+def test_rereads_only_appended_lines(tmp_path):
+    proj = tmp_path / 'projects' / 'C--dev-proj'
+    proj.mkdir(parents=True)
+    log = proj / 's-append.jsonl'
+    first = _line('a1', input_tokens=1, output_tokens=1)
+    half = _line('a2', input_tokens=2, output_tokens=2)
+    log.write_bytes(first.encode() + half.encode()[:20])  # last line still being written
+    assert [r['input_tokens'] for r in ccu.iter_usage_rows([tmp_path / 'projects'])] == [1]
+    with log.open('ab') as fh:
+        fh.write(half.encode()[20:])
+    assert [r['input_tokens'] for r in ccu.iter_usage_rows([tmp_path / 'projects'])] == [1, 2]
+    log.write_bytes(_line('b1', input_tokens=7).encode())  # replaced with a shorter file
+    assert [r['input_tokens'] for r in ccu.iter_usage_rows([tmp_path / 'projects'])] == [7]
