@@ -6,6 +6,7 @@
   let recording = null; // { stream, context, processor, chunks }
   let busy = false;
   let sttRuntime = 'faster-whisper';
+  let dictation = null; // the recording until its last phrase is written
   let sttReady = null; // promise of the model load started with the recording
   let player = null; // { audio, url, btn }
 
@@ -201,7 +202,8 @@
 
   function render(rec) {
     const input = $('chatInput');
-    if (!input) return;
+    // Cleared with the X: results still on their way must not write it back.
+    if (!input || rec.cleared) return;
     const parts = [rec.base.trimEnd(), rec.committed, rec.partial].filter(Boolean);
     input.value = parts.join(' ');
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -229,6 +231,7 @@
     if (!finalize && (phrase < MIN_PARTIAL || now - rec.lastPartialAt < PARTIAL_STEP)) return;
     const from = rec.phraseStart;
     const phraseId = rec.phraseId;
+    const epoch = rec.epoch;
     if (finalize) {
       rec.phraseStart = end;
       rec.phraseVoiced = false;
@@ -238,6 +241,7 @@
     rec.lastPartialAt = now;
     try {
       const text = await transcribeRange(rec, from, end);
+      if (epoch !== rec.epoch) return; // the box was cleared meanwhile
       if (finalize) commit(rec, text);
       else if (phraseId === rec.phraseId && rec === recording) {
         rec.partial = text;
@@ -267,7 +271,7 @@
       phraseStart: 0, phraseVoiced: false, phraseId: 0,
       lastVoiceAt: 0, lastPartialAt: 0, noiseFloor: SILENCE_FLOOR,
       base: $('chatInput')?.value || '', committed: '', partial: '',
-      inflight: false, ready: !sttReady, timer: 0,
+      inflight: false, ready: !sttReady, timer: 0, epoch: 0, cleared: false,
     };
     processor.onaudioprocess = (event) => {
       const data = new Float32Array(event.inputBuffer.getChannelData(0));
@@ -287,6 +291,7 @@
     source.connect(processor);
     processor.connect(context.destination);
     recording = rec;
+    dictation = rec;
     if (sttReady) {
       setStatus('Listening… (getting dictation ready)');
       sttReady.then(() => { rec.ready = true; if (recording === rec) setStatus('Listening… press the mic to stop.'); })
@@ -323,11 +328,13 @@
       } else {
         commit(rec, '');
       }
-      setStatus(rec.committed ? '' : 'No speech was heard.');
+      if (!rec.cleared) setStatus(rec.committed ? '' : 'No speech was heard.');
+      else setStatus('');
       const input = $('chatInput');
       if (input && !input.disabled) input.focus();
     } finally {
       btn?.classList.remove('is-busy');
+      if (dictation === rec) dictation = null;
     }
   }
 
@@ -436,11 +443,21 @@
       const input = $('chatInput');
       if (!input) return;
       input.value = '';
-      // While dictating, start over from an empty box.
       if (recording) {
-        recording.base = '';
-        recording.committed = '';
-        recording.partial = '';
+        // Still dictating: carry on from an empty box.
+        const rec = recording;
+        rec.base = '';
+        rec.committed = '';
+        rec.partial = '';
+        // Words already spoken belong to the cleared text: start a new phrase
+        // and ignore any answer still on its way.
+        rec.phraseStart = rec.total;
+        rec.phraseVoiced = false;
+        rec.phraseId += 1;
+        rec.epoch += 1;
+      } else if (dictation) {
+        // Stopped but the last phrase is still being transcribed: drop it.
+        dictation.cleared = true;
       }
       input.dispatchEvent(new Event('input', { bubbles: true }));
       if (!input.disabled) input.focus();
