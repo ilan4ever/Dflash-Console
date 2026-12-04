@@ -93,7 +93,7 @@ def _parse_lines(data: bytes, project: str, session: str) -> list[dict[str, Any]
     return rows
 
 
-def _file_rows(file: Path, size: int) -> list[dict[str, Any]]:
+def _file_rows(file: Path, size: int, project: str = '') -> list[dict[str, Any]]:
     """Rows of one session log, reading only bytes not parsed before."""
     key = str(file)
     with _CACHE_LOCK:
@@ -110,7 +110,7 @@ def _file_rows(file: Path, size: int) -> list[dict[str, Any]]:
             # Leave a half-written last line for the next call.
             end = data.rfind(b'\n') + 1
             if end:
-                rows = rows + _parse_lines(data[:end], file.parent.name, file.stem)
+                rows = rows + _parse_lines(data[:end], project or file.parent.name, file.stem)
                 done += end
             _CACHE[key] = (done, rows)
         return rows
@@ -121,7 +121,9 @@ def iter_usage_rows(roots: Iterable[Path] | None = None, *, since: float | None 
     seen_ids: set[str] = set()
     for root in roots if roots is not None else default_roots():
         stats = []
-        for file in Path(root).glob('*/*.jsonl'):
+        # Sessions sit at <project>/<session>.jsonl; subagents one level deeper,
+        # at <project>/<session>/subagents/agent-*.jsonl.
+        for file in Path(root).glob('*/**/*.jsonl'):
             try:
                 st = file.stat()
             except OSError:
@@ -130,7 +132,7 @@ def iter_usage_rows(roots: Iterable[Path] | None = None, *, since: float | None 
         for mtime, size, file in sorted(stats, key=lambda t: t[0]):
             if since is not None and mtime < since:
                 continue
-            for cached in _file_rows(file, size):
+            for cached in _file_rows(file, size, file.relative_to(root).parts[0]):
                 key = cached['key']
                 if key != ':' and key in seen_ids:
                     continue

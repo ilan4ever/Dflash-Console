@@ -55,3 +55,13 @@ def test_rereads_only_appended_lines(tmp_path):
     assert [r['input_tokens'] for r in ccu.iter_usage_rows([tmp_path / 'projects'])] == [1, 2]
     log.write_bytes(_line('b1', input_tokens=7).encode())  # replaced with a shorter file
     assert [r['input_tokens'] for r in ccu.iter_usage_rows([tmp_path / 'projects'])] == [7]
+
+
+def test_counts_subagent_logs(tmp_path):
+    proj = tmp_path / 'projects' / 'C--dev-proj'
+    sub = proj / 'sess-1' / 'subagents'
+    sub.mkdir(parents=True)
+    (proj / 'sess-1.jsonl').write_text(_line('p1', input_tokens=1), encoding='utf-8')
+    (sub / 'agent-x.jsonl').write_text(_line('s1', input_tokens=5), encoding='utf-8')
+    rows = list(ccu.iter_usage_rows([tmp_path / 'projects']))
+    assert sorted(r['input_tokens'] for r in rows) == [1, 5]

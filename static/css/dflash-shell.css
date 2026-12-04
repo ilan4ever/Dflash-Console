@@ -56,7 +56,7 @@
   --log-info: #4a8068;
   --log-error: #f87171;
   --log-marker: #a78bfa;
-  --sidenav-width: 200px;
+  --sidenav-width: 224px;
   --radius: 4px;
 }
 
@@ -12449,30 +12449,39 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop.loading {
   --text-dim: #8d98a5;
 }
 
-.df-shell .lm-view[data-view="settings"] .lm-settings-layout {
-  grid-template-columns: 208px minmax(0, 1fr);
+@media (min-width: 901px) {
+  html:not(.df-narrow) .df-shell .lm-view[data-view="settings"] .lm-settings-layout {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
 }
 
 .df-shell .lm-view[data-view="settings"] .lm-settings-nav-section {
-  margin-top: 8px;
-  padding: 10px 8px 4px;
-  border-top: 1px solid #2a313c;
   color: #d9b46a;
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
 
-.df-shell .lm-view[data-view="settings"] .lm-settings-nav-section:first-child {
-  margin-top: 0;
-  border-top: 0;
+@media (min-width: 901px) {
+  html:not(.df-narrow) .df-shell .lm-view[data-view="settings"] .lm-settings-nav-section {
+    margin-top: 8px;
+    padding: 10px 8px 4px;
+    border-top: 1px solid #2a313c;
+  }
+
+  html:not(.df-narrow) .df-shell .lm-view[data-view="settings"] .lm-settings-nav-section:first-child {
+    margin-top: 0;
+    border-top: 0;
+  }
+
+  html:not(.df-narrow) .df-shell .lm-view[data-view="settings"] .lm-settings-nav-item {
+    border-left: 2px solid transparent;
+  }
 }
 
 .df-shell .lm-view[data-view="settings"] .lm-settings-nav-item {
   font-size: 13.5px;
   color: #d5dce4;
-  padding: 6px 10px;
-  border-left: 2px solid transparent;
 }
 
 .df-shell .lm-view[data-view="settings"] .lm-settings-nav-item:hover {
@@ -12504,3 +12513,136 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop.loading {
 .df-shell .lm-view[data-view="settings"] .lm-settings-panel .df-usage-page {
   padding: 0;
 }
+
+/* ------------------------------------------------------------------------
+   Sidebar redesign (Ilan, 2026-12-04): grouped menu (Run / Insights /
+   System), larger lighter labels, icons in tinted tiles with one accent per
+   group, and a lit tile + glow bar on the active page.
+   ------------------------------------------------------------------------ */
+.df-shell .df-sidenav {
+  background: linear-gradient(180deg, #10151c 0%, #0b0f14 55%, #090c10 100%);
+  border-right: 1px solid #222a35;
+}
+
+.df-shell .df-brand {
+  padding: 16px 12px 14px;
+  border-bottom: 1px solid #222a35;
+  background: radial-gradient(120% 80% at 50% 0%, rgba(140, 196, 255, 0.08), transparent 70%);
+}
+
+.df-shell .df-brand-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f0f4f8;
+  letter-spacing: 0.01em;
+}
+
+.df-shell .df-app-version {
+  font-size: 11.5px;
+  color: #8d98a5;
+}
+
+.df-shell .df-nav {
+  gap: 12px;
+  padding: 12px 10px 10px;
+}
+
+.df-shell .df-nav-group {
+  --g: #7fc8a0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.df-shell .df-nav-group[data-group="insights"] { --g: #8cc4ff; }
+.df-shell .df-nav-group[data-group="system"] { --g: #d9b46a; }
+
+.df-shell .df-nav-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--g);
+  opacity: 0.9;
+}
+
+.df-shell .df-nav-section::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--g) 35%, transparent), transparent);
+}
+
+.df-shell .df-nav-item {
+  gap: 12px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 10px;
+  color: #c9d1d9;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.df-shell .df-nav-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 15px;
+  opacity: 1;
+  color: var(--g);
+  background: color-mix(in srgb, var(--g) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--g) 22%, transparent);
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.df-shell .df-nav-item:hover {
+  background: #161d26;
+  color: #ffffff;
+}
+
+.df-shell .df-nav-item:hover .df-nav-icon {
+  background: color-mix(in srgb, var(--g) 24%, transparent);
+}
+
+.df-shell .df-nav-item:focus-visible {
+  outline: 1px dashed color-mix(in srgb, var(--g) 45%, transparent);
+  outline-offset: -2px;
+}
+
+.df-shell .df-nav-item.active {
+  color: #ffffff;
+  font-weight: 650;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--g) 20%, transparent), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 3px 0 0 var(--g);
+  border-left-color: transparent;
+}
+
+.df-shell .df-nav-item.active .df-nav-icon {
+  color: #0d1117;
+  background: var(--g);
+  border-color: var(--g);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--g) 55%, transparent);
+}
+
+/* Icon-only sidebar (narrow window): no group titles, a thin line between
+   groups, tiles centered. */
+@media (max-width: 900px) {
+  body.df-shell .df-nav-section { display: none; }
+  body.df-shell .df-nav { gap: 6px; }
+  body.df-shell .df-nav-group + .df-nav-group {
+    border-top: 1px solid #222a35;
+    padding-top: 6px;
+  }
+  body.df-shell .df-nav-item { padding: 3px 2px; border-radius: 8px; }
+  body.df-shell .df-nav-item.active { box-shadow: none; background: transparent; }
+}
+
+html.df-narrow body.df-shell .df-nav-section { display: none; }

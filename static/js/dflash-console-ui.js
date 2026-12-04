@@ -566,8 +566,11 @@
     if (!skipApplyStored) applyStoredSidenav();
   }
 
+  // Wide enough for the grouped menu's larger labels.
+  const SIDENAV_MIN_PX = 216;
+
   function setSidenavWidth(px) {
-    document.body.style.setProperty('--sidenav-width', `${px}px`);
+    document.body.style.setProperty('--sidenav-width', `${Math.max(SIDENAV_MIN_PX, px)}px`);
   }
 
   function setupSidenavResize() {
@@ -580,7 +583,7 @@
       setSidenavWidth(storedWidth);
     }
 
-    const widthMin = 140;
+    const widthMin = SIDENAV_MIN_PX;
     const widthMax = () => clamp(Math.floor(window.innerWidth * 0.42), widthMin, 360);
 
     const startSidenavResize = (clientX) => {
