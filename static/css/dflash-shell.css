@@ -13560,5 +13560,7 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
 }
 
 .df-shell .lm-view[data-view="chat"] .df-chat-input:placeholder-shown + .df-chat-text-clear {
-  display: none;
+  opacity: 0.35;
+  pointer-events: none;
+  box-shadow: none;
 }

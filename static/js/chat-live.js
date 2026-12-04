@@ -1180,7 +1180,8 @@
 
     if (!playgroundChatAllowed()) {
       if (input) {
-        input.disabled = true;
+        // Typing and dictation work without a model; only Send waits for one.
+        input.disabled = false;
         input.placeholder = ENGINE_STANDBY_MSG;
       }
       if (sendBtn) sendBtn.disabled = true;
@@ -1205,7 +1206,9 @@
       && !loadingCheckpoint;
 
     if (input) {
-      input.disabled = !ready;
+      // Always editable: dictated or typed text can be fixed before a model is
+      // loaded. Send stays disabled until one is ready.
+      input.disabled = false;
       if (loadingCheckpoint) input.placeholder = 'Loading model…';
       else if (!ready) input.placeholder = 'Load a model above to start chatting…';
       else if (sending) input.placeholder = 'Waiting for reply…';
