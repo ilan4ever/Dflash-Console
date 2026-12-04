@@ -13490,3 +13490,35 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
   width: 22px;
   height: 22px;
 }
+
+/* Download button while downloading: moving shine + spinner */
+.df-voice-modal .lm-btn.primary.df-voice-primary.is-downloading,
+.df-voice-modal .lm-btn.primary.df-voice-primary.is-downloading:disabled {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 1;
+  cursor: progress;
+  color: #fff;
+  background: linear-gradient(110deg, #6d28d9 0%, #6d28d9 35%, #a78bfa 50%, #6d28d9 65%, #6d28d9 100%);
+  background-size: 250% 100%;
+  animation: df-voice-shine 1.6s linear infinite;
+}
+
+.df-voice-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: df-voice-spin 0.8s linear infinite;
+}
+
+@keyframes df-voice-shine {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+
+@keyframes df-voice-spin {
+  to { transform: rotate(360deg); }
+}

@@ -67,6 +67,12 @@
     const fill = wrap.querySelector('.df-voice-progress-bar');
     const text = wrap.querySelector('.df-voice-progress-text');
     wrap.querySelectorAll('.df-voice-modal-actions button').forEach((b) => { b.disabled = true; });
+    const primary = wrap.querySelector('.df-voice-primary');
+    const primaryLabel = primary?.textContent || '';
+    if (primary) {
+      primary.classList.add('is-downloading');
+      primary.innerHTML = '<span class="df-voice-spinner" aria-hidden="true"></span>Downloading…';
+    }
     bar.hidden = false;
     text.textContent = 'Starting download…';
     const show = (job) => {
@@ -92,6 +98,10 @@
       })
       .catch((err) => {
         text.textContent = `Download failed: ${err.message || err}`;
+        if (primary) {
+          primary.classList.remove('is-downloading');
+          primary.textContent = `Try again · ${primaryLabel}`;
+        }
         const btns = wrap.querySelectorAll('.df-voice-modal-actions button');
         btns.forEach((b) => { b.disabled = false; });
       });
