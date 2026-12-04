@@ -3510,16 +3510,9 @@ def runtime_voices(runtime_id: str) -> dict[str, Any]:
 def _speech_status() -> dict[str, Any]:
     from core import speech_models
 
-    cfg = load_config()
-    configured = ''
-    for entry in cfg.get('runtimes') or []:
-        if isinstance(entry, dict) and entry.get('runtime_id') == 'stt' and entry.get('default_model'):
-            configured = str(entry.get('default_model'))
-            break
-    stt = _require_runtime_adapter('stt')
+    stt = _require_runtime_adapter(speech_models.STT_RUNTIME)
     piper = _require_runtime_adapter('piper')
     return speech_models.status(
-        stt_configured=configured,
         stt_health=stt.health() if callable(getattr(stt, 'health', None)) else {},
         voices=piper.list_voices() if callable(getattr(piper, 'list_voices', None)) else [],
     )

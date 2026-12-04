@@ -5,6 +5,8 @@
   const SKIP_VOICE_KEY = 'df-chat-voice-skip-download';
   let recording = null; // { stream, context, processor, chunks }
   let busy = false;
+  let sttRuntime = 'faster-whisper';
+  let sttReady = null; // promise of the model load started with the recording
   let player = null; // { audio, url, btn }
 
   const $ = (id) => document.getElementById(id);
@@ -109,8 +111,10 @@
 
   // ---- speech to text -----------------------------------------------------
 
-  async function ensureStt() {
+  /** Model ready to use: true when loaded, a model row to load, or null. */
+  async function findStt() {
     let st = await speechStatus();
+    sttRuntime = st.stt?.runtime || sttRuntime;
     if (st.stt?.loaded) return true;
     let models = st.stt?.models || [];
     if (!models.length) {
@@ -119,25 +123,28 @@
         title: 'Turn on speech to text',
         body: `<p>Speaking to Chat needs a Whisper model, and none is on this PC yet.</p>
           <p><strong>${rec.label}</strong> · ${gb(rec.size_bytes)}<br><span class="df-voice-muted">${rec.note}</span></p>
-          <p class="df-voice-muted">It is saved in the Console's speech folder and loads on the GPU.</p>`,
+          <p class="df-voice-muted">It runs on the CPU, so it never waits for the big models on the GPU.</p>`,
         actions: [
           { label: 'Not now', value: false },
           { label: `Download (${gb(rec.size_bytes)})`, primary: true, keepOpen: true, onClick: (wrap, close) => runDownload('stt', wrap, close) },
         ],
       });
-      if (!ok) return false;
+      if (!ok) return null;
       st = await speechStatus();
       models = st.stt?.models || [];
-      if (!models.length) return false;
+      if (!models.length) return null;
     }
-    setStatus(`Loading ${models[0].name} for speech to text…`);
-    const data = await getJson('/api/runtimes/stt/load', {
+    return models[0];
+  }
+
+  async function loadStt(model) {
+    const data = await getJson(`/api/runtimes/${sttRuntime}/load`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: models[0].path }),
+      // Small model on the CPU: loads in seconds and never queues behind GPU work.
+      body: JSON.stringify({ path: model.path, load_settings: { device: 'cpu', compute_type: 'int8' } }),
     });
     if (!data?.success) throw new Error(data?.error || 'could not load the Whisper model');
-    setStatus('');
     return true;
   }
 
@@ -146,6 +153,9 @@
   async function startRecording() {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const context = new (window.AudioContext || window.webkitAudioContext)();
+    // Created after awaits (download, model load), so the browser may start it
+    // suspended: it would then record nothing.
+    if (context.state === 'suspended') await context.resume();
     const source = context.createMediaStreamSource(stream);
     const processor = context.createScriptProcessor(4096, 1, 1);
     const chunks = [];
@@ -181,10 +191,16 @@
     form.append('model', 'whisper-1');
     form.append('response_format', 'json');
     btn?.classList.add('is-busy');
-    setStatus('Transcribing…');
     try {
-      const data = await getJson('/api/runtimes/stt/v1/audio/transcriptions', { method: 'POST', body: form });
-      const text = String(data?.text || '').trim();
+      if (sttReady) {
+        setStatus('Getting dictation ready…');
+        await sttReady;
+      }
+      setStatus('Transcribing…');
+      const data = await getJson(`/api/runtimes/${sttRuntime}/v1/audio/transcriptions`, { method: 'POST', body: form });
+      const raw = String(data?.text || '').trim();
+      // Silence or noise comes back as dots or brackets only: treat it as nothing heard.
+      const text = /[\p{L}\p{N}]/u.test(raw) ? raw : '';
       const input = $('chatInput');
       if (text && input) {
         input.value = input.value ? `${input.value.trimEnd()} ${text}` : text;
@@ -200,13 +216,18 @@
   async function onMic() {
     if (recording) {
       try { await stopRecording(); } catch (err) { setStatus(`Transcription failed: ${err.message || err}`); }
+      finally { sttReady = null; }
       return;
     }
     if (busy) return;
     busy = true;
     micButton()?.classList.add('is-busy');
     try {
-      if (!(await ensureStt())) return;
+      const model = await findStt();
+      if (!model) return;
+      // Record at once; the model loads meanwhile (first time only, a few seconds).
+      sttReady = model === true ? null : loadStt(model);
+      sttReady?.catch(() => {});
       await startRecording();
     } catch (err) {
       setStatus(`Speech to text: ${err.message || err}`);
