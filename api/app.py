@@ -223,6 +223,17 @@ def _start_listener_watchdog() -> None:
     threading.Thread(target=watch, daemon=True, name='console-listener-watchdog').start()
 
 
+def _warm_usage_reports() -> None:
+    """Read the token-usage logs once after start, so Token usage opens fast."""
+    time.sleep(20)  # let engines and the UI start first
+    try:
+        from core.app_usage import build_all
+
+        build_all(days=0)
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
     try:
@@ -265,6 +276,11 @@ async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
         target=_start_gateway_server,
         daemon=True,
         name='console-gateway-init',
+    ).start()
+    threading.Thread(
+        target=_warm_usage_reports,
+        daemon=True,
+        name='usage-report-warmup',
     ).start()
     _start_parent_watchdog()
     _start_listener_watchdog()

@@ -12746,3 +12746,22 @@ body.df-shell.df-sidenav-collapsed .df-brand-mark { display: block; }
 
 html.df-narrow body.df-shell .df-brand-wordmark { display: none; }
 html.df-narrow body.df-shell .df-brand-mark { display: block; }
+
+/* Token usage page scrolls (views clip by default). */
+.df-shell .lm-view[data-view="usage"] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.df-shell .lm-view[data-view="usage"] .df-usage-page {
+  max-width: 1400px;
+  padding-bottom: 40px;
+}
+
+.df-shell .df-apps-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 120px;
+  color: #9aa5b1;
+}

@@ -12,6 +12,7 @@ Read-only: it never writes to Claude Code's folders.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import threading
@@ -173,6 +174,7 @@ def _has_extension(folder: Path) -> bool:
         return False
 
 
+@functools.lru_cache(maxsize=64)
 def surface_name(entrypoint: str) -> str:
     """Human name of the Claude Code surface behind a log ``entrypoint``."""
     ep = str(entrypoint or '').strip().lower()

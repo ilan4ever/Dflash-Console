@@ -69,6 +69,9 @@
     page._busy = true
     const summary = page.querySelector('[data-apps-summary]')
     const grid = page.querySelector('[data-apps-grid]')
+    if (!grid.children.length) {
+      summary.innerHTML = '<div class="df-apps-loading">Reading token logs of every app…</div>'
+    }
     try {
       const res = await fetch(`/api/usage/apps?days=${page._days ?? days}`, { credentials: 'same-origin' })
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
