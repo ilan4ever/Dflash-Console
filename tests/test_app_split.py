@@ -51,3 +51,21 @@ def test_gateway_usage_routes_local_only(monkeypatch):
     assert local.get('/v1/usage?by=app').status_code == 200
     remote = TestClient(gateway_app, client=('192.168.1.50', 50001))
     assert remote.get('/v1/usage/apps').status_code == 403
+
+
+def test_omniroute_reader_skips_connection_tests(tmp_path):
+    import sqlite3
+
+    from core import omniroute_usage
+
+    db = tmp_path / 'storage.sqlite'
+    con = sqlite3.connect(db)
+    con.execute('CREATE TABLE call_logs (timestamp TEXT, provider TEXT, model TEXT, tokens_in INT, '
+                'tokens_out INT, tokens_cache_read INT, api_key_name TEXT, status INT)')
+    con.execute("INSERT INTO call_logs VALUES ('2026-12-04T10:00:00Z','opencode','connection-test',0,0,NULL,NULL,200)")
+    con.execute("INSERT INTO call_logs VALUES ('2026-12-04T10:01:00Z','deepseek','deepseek-chat',100,20,60,'harness',200)")
+    con.commit()
+    con.close()
+    rows = list(omniroute_usage.iter_usage_rows(db))
+    assert len(rows) == 1
+    assert (rows[0]['app'], rows[0]['total_tokens'], rows[0]['cached_tokens']) == ('harness', 120, 60)

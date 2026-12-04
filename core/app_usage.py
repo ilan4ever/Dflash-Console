@@ -97,7 +97,7 @@ def _is_log_app(label: str) -> bool:
 
 def build_all(days: float = 7) -> dict[str, Any]:
     """Reports for every app seen in any source within ``days`` (0 = all)."""
-    from core import claude_code_usage, harness_usage, usage_log
+    from core import claude_code_usage, harness_usage, omniroute_usage, usage_log
 
     since = time.time() - days * 86400.0 if days and days > 0 else None
     reports: list[dict[str, Any]] = []
@@ -109,6 +109,12 @@ def build_all(days: float = 7) -> dict[str, Any]:
             label = str(row.get('app') or 'unknown')
             if not _is_log_app(label):
                 gateway.setdefault((label, str(row.get('source') or '')), []).append(row)
+        # Rows logged before the calling program was recorded have no folder:
+        # give them the app's folder when the app has exactly one.
+        for label in {key[0] for key in gateway}:
+            folders = [key[1] for key in gateway if key[0] == label and key[1]]
+            if len(folders) == 1 and (label, '') in gateway:
+                gateway[(label, folders[0])] += gateway.pop((label, ''))
         reports += [gateway_report(label, folder, rows, gateway) for (label, folder), rows in gateway.items()]
     except Exception as exc:  # one broken source must not hide the others
         errors['gateway'] = str(exc)
@@ -119,6 +125,17 @@ def build_all(days: float = 7) -> dict[str, Any]:
             reports.append(build_report(HARNESS_APP, 'deepseek-harness', harness_usage.iter_usage_rows(roots, since=since)))
     except Exception as exc:
         errors['deepseek-harness'] = str(exc)
+
+    try:
+        db = omniroute_usage.default_db()
+        if db is not None:
+            by_key: dict[str, list[dict[str, Any]]] = {}
+            for row in omniroute_usage.iter_usage_rows(db, since=since):
+                by_key.setdefault(row['app'], []).append(row)
+            reports += [build_report(f'OmniRoute · {key}' if key else 'OmniRoute', 'omniroute', rows)
+                        for key, rows in by_key.items()]
+    except Exception as exc:
+        errors['omniroute'] = str(exc)
 
     try:
         roots = claude_code_usage.default_roots()

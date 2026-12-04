@@ -11,7 +11,7 @@
   }
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
   const KIND = { local: ['On this PC', 'df-kind-local'], cloud: ['Cloud', 'df-kind-cloud'], mixed: ['Local + cloud', 'df-kind-mixed'], none: ['No traffic', 'df-kind-none'] }
-  const SOURCE = { gateway: 'Through DFlash Console', 'deepseek-harness': 'Harness session logs', 'claude-code': 'Claude Code logs' }
+  const SOURCE = { gateway: 'Through DFlash Console', 'deepseek-harness': 'Harness session logs', 'claude-code': 'Claude Code logs', omniroute: 'OmniRoute call log' }
   const ROUTE = { local: 'local', external: 'local', cloud: 'cloud' }
   const ago = (ts) => {
     if (!ts) return '—'
