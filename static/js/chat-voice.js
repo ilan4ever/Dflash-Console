@@ -432,6 +432,19 @@
 
   function bind() {
     micButton()?.addEventListener('click', () => void onMic());
+    $('chatTextClearBtn')?.addEventListener('click', () => {
+      const input = $('chatInput');
+      if (!input) return;
+      input.value = '';
+      // While dictating, start over from an empty box.
+      if (recording) {
+        recording.base = '';
+        recording.committed = '';
+        recording.partial = '';
+      }
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (!input.disabled) input.focus();
+    });
     $('chatMessages')?.addEventListener('click', (event) => {
       const btn = event.target.closest('[data-chat-speak]');
       if (btn) void onSpeak(btn);

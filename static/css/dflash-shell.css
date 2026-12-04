@@ -13522,3 +13522,43 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
 @keyframes df-voice-spin {
   to { transform: rotate(360deg); }
 }
+
+/* Clear-text X at the top right of the message box (hidden when empty) */
+.df-shell .lm-view[data-view="chat"] .df-chat-input-shell {
+  position: relative;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-input {
+  padding-right: 46px;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-text-clear {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+  color: #c9d1d9;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-text-clear:hover {
+  color: #fff;
+  border-color: rgba(253, 164, 175, 0.6);
+  background: linear-gradient(180deg, #fb7185, #e11d48);
+  box-shadow: 0 0 10px rgba(225, 29, 72, 0.5);
+  transform: scale(1.08);
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-input:placeholder-shown + .df-chat-text-clear {
+  display: none;
+}
