@@ -1039,6 +1039,10 @@
     });
   }
 
+  const SPEAK_BUTTON = '<button type="button" class="df-chat-speak-btn" data-chat-speak title="Listen" aria-label="Read this message aloud">'
+    + '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M11 5 6 9H3v6h3l5 4z"/><path class="df-wave" d="M15.5 8.5a5 5 0 0 1 0 7"/><path class="df-wave" d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>';
+
   function renderMessages() {
     const box = document.getElementById('chatMessages');
     const welcome = document.getElementById('chatWelcome');
@@ -1060,7 +1064,7 @@
         : '';
       const pendingClass = msg.pending ? ' is-generating' : '';
       return `<article class="df-chat-msg df-chat-msg-${role}${pendingClass}" data-msg-idx="${idx}"${msg.pending ? ' aria-live="polite"' : ''}>
-        <div class="df-chat-msg-label">${role === 'user' ? 'You' : 'Assistant'}</div>
+        <div class="df-chat-msg-label"><span>${role === 'user' ? 'You' : 'Assistant'}</span>${msg.pending ? '' : SPEAK_BUTTON}</div>
         <div class="df-chat-bubble">${body}${pending}${stats}</div>
       </article>`;
     }).join('');

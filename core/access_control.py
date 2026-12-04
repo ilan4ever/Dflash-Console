@@ -264,6 +264,8 @@ CONSOLE_SESSION_ROUTES = (
     'GET /api/runtimes/manifests',
     'GET /api/runtimes/{runtime_id}/install',
     'GET /api/runtimes/{runtime_id}/voices',
+    'GET /api/speech/status',
+    'POST /api/speech/{kind}/download',
     'POST /api/runtimes/{runtime_id}/start',
     'POST /api/runtimes/{runtime_id}/stop',
     'GET /api/runtimes/{runtime_id}/logs',

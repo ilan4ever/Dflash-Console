@@ -3507,6 +3507,40 @@ def runtime_voices(runtime_id: str) -> dict[str, Any]:
     return {'success': True, 'runtime_id': runtime_id, 'voices': voices}
 
 
+def _speech_status() -> dict[str, Any]:
+    from core import speech_models
+
+    cfg = load_config()
+    configured = ''
+    for entry in cfg.get('runtimes') or []:
+        if isinstance(entry, dict) and entry.get('runtime_id') == 'stt' and entry.get('default_model'):
+            configured = str(entry.get('default_model'))
+            break
+    stt = _require_runtime_adapter('stt')
+    piper = _require_runtime_adapter('piper')
+    return speech_models.status(
+        stt_configured=configured,
+        stt_health=stt.health() if callable(getattr(stt, 'health', None)) else {},
+        voices=piper.list_voices() if callable(getattr(piper, 'list_voices', None)) else [],
+    )
+
+
+@app.get('/api/speech/status')
+def speech_status() -> dict[str, Any]:
+    """Whisper models and Piper voices the Chat page can use, and downloads."""
+    return _speech_status()
+
+
+@app.post('/api/speech/{kind}/download')
+def speech_download(kind: str) -> dict[str, Any]:
+    """Download the recommended Whisper model (``stt``) or Piper voice (``tts``)."""
+    from core import speech_models
+
+    if kind not in speech_models.RECOMMENDED:
+        raise HTTPException(status_code=404, detail='unknown speech model kind')
+    return speech_models.start_download(kind)
+
+
 @app.post('/api/runtimes/{runtime_id}/load')
 def runtime_load(runtime_id: str, body: RuntimeLoadRequest) -> dict[str, Any]:
     cfg = load_config()
