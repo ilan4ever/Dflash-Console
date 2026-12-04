@@ -110,23 +110,13 @@
   display: none;
 }
 
+/* Collapsed sidebar = icon rail (Ilan, 2026-12-04): icons always visible. */
 body.df-sidenav-collapsed {
-  --sidenav-width: 0px;
+  --sidenav-width: 60px;
 }
 
-body.df-sidenav-collapsed .df-sidenav {
-  border-right-color: transparent;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-body.df-sidenav-collapsed .df-sidenav-collapse,
 body.df-sidenav-collapsed .df-sidenav-resize-handle {
   display: none;
-}
-
-body.df-shell.df-sidenav-collapsed .lm-sysbar {
-  padding-left: 44px;
 }
 
 .df-sidenav-inner {
@@ -12646,3 +12636,113 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop.loading {
 }
 
 html.df-narrow body.df-shell .df-nav-section { display: none; }
+
+/* Icon rail (collapsed sidebar). */
+body.df-shell.df-sidenav-collapsed .df-sidenav {
+  width: var(--sidenav-width) !important;
+  flex: 0 0 var(--sidenav-width) !important;
+  min-width: var(--sidenav-width) !important;
+  max-width: var(--sidenav-width) !important;
+  overflow: hidden;
+}
+
+body.df-shell.df-sidenav-collapsed .df-sidenav-collapse {
+  position: static;
+  display: block;
+  margin: 6px auto 0;
+}
+
+body.df-shell.df-sidenav-collapsed .df-brand-title,
+body.df-shell.df-sidenav-collapsed .df-app-version,
+body.df-shell.df-sidenav-collapsed .df-nav-label,
+body.df-shell.df-sidenav-collapsed .df-nav-section,
+body.df-shell.df-sidenav-collapsed .df-downloads-toggle-label,
+body.df-shell.df-sidenav-collapsed .df-downloads-toggle-progress {
+  display: none;
+}
+
+body.df-shell.df-sidenav-collapsed .df-brand {
+  padding: 6px 4px 8px;
+}
+
+body.df-shell.df-sidenav-collapsed .df-brand-logo {
+  width: 40px;
+  height: 40px;
+}
+
+body.df-shell.df-sidenav-collapsed .df-nav {
+  gap: 6px;
+  padding: 8px 4px;
+}
+
+body.df-shell.df-sidenav-collapsed .df-nav-group + .df-nav-group {
+  border-top: 1px solid #222a35;
+  padding-top: 6px;
+}
+
+body.df-shell.df-sidenav-collapsed .df-nav-item {
+  justify-content: center;
+  padding: 3px 0;
+  gap: 0;
+}
+
+body.df-shell.df-sidenav-collapsed .df-nav-item.active {
+  background: transparent;
+  box-shadow: none;
+}
+
+body.df-shell.df-sidenav-collapsed .df-sidenav-footer .df-downloads-toggle {
+  justify-content: center;
+  padding: 8px 2px;
+}
+
+.df-shell .df-usage-subhead {
+  margin: 10px 0 -6px;
+  padding-top: 18px;
+  border-top: 1px solid #222a35;
+  font-size: 15px;
+  font-weight: 700;
+  color: #e6edf3;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.df-shell .df-usage-subhead .lm-hint {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: #9aa5b1;
+}
+
+/* Brand: wide vector wordmark when the sidebar is open, the "D" mark in the
+   icon rail and in narrow windows. */
+.df-shell .df-brand-wordmark {
+  display: block;
+  width: 188px;
+  max-width: calc(100% - 8px);
+  height: auto;
+  margin: 6px auto 0;
+}
+
+.df-shell .df-brand-mark { display: none; }
+
+.df-shell .df-brand .df-brand-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.df-shell .df-brand-title-row { justify-content: center; }
+
+body.df-shell.df-sidenav-collapsed .df-brand-wordmark { display: none; }
+body.df-shell.df-sidenav-collapsed .df-brand-mark { display: block; }
+
+@media (max-width: 900px) {
+  body.df-shell .df-brand-wordmark { display: none; }
+  body.df-shell .df-brand-mark { display: block; }
+}
+
+html.df-narrow body.df-shell .df-brand-wordmark { display: none; }
+html.df-narrow body.df-shell .df-brand-mark { display: block; }

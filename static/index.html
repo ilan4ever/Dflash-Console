@@ -15,7 +15,8 @@
       <button type="button" class="df-sidenav-collapse lm-icon-btn tiny" id="sidenavCollapseBtn" title="Hide sidebar" aria-label="Hide sidebar">◀</button>
       <div class="df-sidenav-inner">
       <div class="df-brand">
-        <img src="/assets/dflash_console_logo.png" alt="" class="df-brand-logo" width="80" height="80">
+        <img src="/assets/dflash_wordmark.svg" alt="DFlash Console" class="df-brand-wordmark" width="190" height="56">
+        <img src="/assets/dflash_mark.svg" alt="" class="df-brand-logo df-brand-mark" width="40" height="40">
         <div class="df-brand-text">
           <div class="df-brand-title-row">
             <span class="df-brand-title">DFlash Console</span>
@@ -26,49 +27,45 @@
       <nav class="df-nav">
         <div class="df-nav-group" data-group="run">
           <div class="df-nav-section" aria-hidden="true">Run</div>
-          <button type="button" class="df-nav-item lm-tab active" data-tab="server">
+          <button type="button" class="df-nav-item lm-tab active" data-tab="server" title="Engines">
             <span class="df-nav-icon" aria-hidden="true">⚡</span>
             <span class="df-nav-label">Engines</span>
           </button>
-          <button type="button" class="df-nav-item lm-tab" data-tab="models">
+          <button type="button" class="df-nav-item lm-tab" data-tab="models" title="Models">
             <span class="df-nav-icon" aria-hidden="true">▤</span>
             <span class="df-nav-label">Models</span>
           </button>
-          <button type="button" class="df-nav-item lm-tab" data-tab="catalog">
+          <button type="button" class="df-nav-item lm-tab" data-tab="catalog" title="Model catalog">
             <span class="df-nav-icon" aria-hidden="true">⌕</span>
             <span class="df-nav-label">Model catalog</span>
           </button>
-          <button type="button" class="df-nav-item lm-tab" data-tab="chat">
+          <button type="button" class="df-nav-item lm-tab" data-tab="chat" title="Playground">
             <span class="df-nav-icon" aria-hidden="true">▷</span>
             <span class="df-nav-label">Playground</span>
           </button>
-          <button type="button" class="df-nav-item lm-tab" data-tab="devices">
+          <button type="button" class="df-nav-item lm-tab" data-tab="devices" title="Nodes">
             <span class="df-nav-icon" aria-hidden="true">◎</span>
             <span class="df-nav-label">Nodes</span>
           </button>
         </div>
         <div class="df-nav-group" data-group="insights">
           <div class="df-nav-section" aria-hidden="true">Insights</div>
-          <button type="button" class="df-nav-item lm-tab" data-tab="usage">
+          <button type="button" class="df-nav-item lm-tab" data-tab="usage" title="Token usage">
             <span class="df-nav-icon" aria-hidden="true">∑</span>
             <span class="df-nav-label">Token usage</span>
-          </button>
-          <button type="button" class="df-nav-item lm-tab" data-tab="apps">
-            <span class="df-nav-icon" aria-hidden="true">▦</span>
-            <span class="df-nav-label">App usage</span>
           </button>
         </div>
         <div class="df-nav-group" data-group="system">
           <div class="df-nav-section" aria-hidden="true">System</div>
-          <button type="button" class="df-nav-item lm-tab" data-tab="settings">
+          <button type="button" class="df-nav-item lm-tab" data-tab="settings" title="Settings">
             <span class="df-nav-icon" aria-hidden="true">⚙</span>
             <span class="df-nav-label">Settings</span>
           </button>
-          <button type="button" class="df-nav-item lm-tab" data-tab="docs">
+          <button type="button" class="df-nav-item lm-tab" data-tab="docs" title="Documentation">
             <span class="df-nav-icon" aria-hidden="true">☰</span>
             <span class="df-nav-label">Documentation</span>
           </button>
-          <button type="button" class="df-nav-item lm-tab" data-tab="about">
+          <button type="button" class="df-nav-item lm-tab" data-tab="about" title="About">
             <span class="df-nav-icon" aria-hidden="true">ⓘ</span>
             <span class="df-nav-label">About</span>
           </button>
@@ -550,11 +547,11 @@ try {
 
         <!-- Token usage -->
         <div class="lm-view" data-view="usage">
-          <div class="df-usage-page" id="dfUsagePage">
+          <div class="df-usage-page" id="dfUsagePage" data-apps-usage="page">
             <header class="df-usage-head">
               <div>
                 <h1>Token usage</h1>
-                <p class="lm-hint">Every chat through this Console's gateway, plus Claude Code from its logs on this PC.</p>
+                <p class="lm-hint">Tokens used by every app on this PC: local models through DFlash Console, and cloud AI read from the gateway or from each app's own logs.</p>
               </div>
               <div class="df-usage-range" role="group" aria-label="Time range">
                 <button type="button" data-days="1">Today</button>
@@ -563,30 +560,14 @@ try {
                 <button type="button" data-days="0">All</button>
               </div>
             </header>
+            <section class="df-apps-summary" data-apps-summary></section>
+            <section class="df-apps-grid" data-apps-grid></section>
+            <h2 class="df-usage-subhead">Gateway details <span class="lm-hint">every chat that passed through DFlash Console</span></h2>
             <section class="df-usage-cards" id="dfUsageCards"></section>
             <section class="df-usage-section"><h2>By day</h2><div id="dfUsageDays"></div></section>
             <section class="df-usage-section"><h2>By app</h2><div id="dfUsageApps"></div></section>
             <section class="df-usage-section"><h2>By model</h2><div id="dfUsageModels"></div></section>
             <section class="df-usage-section"><h2>Claude Code by model</h2><div id="dfUsageClaude"></div></section>
-          </div>
-        </div>
-        <!-- App usage -->
-        <div class="lm-view" data-view="apps">
-          <div class="df-usage-page" id="dfAppsPage" data-apps-usage="page">
-            <header class="df-usage-head">
-              <div>
-                <h1>App usage</h1>
-                <p class="lm-hint">One report per app. Cloud apps are read from their own logs or the gateway; local apps from the gateway.</p>
-              </div>
-              <div class="df-usage-range" role="group" aria-label="Time range">
-                <button type="button" data-days="1">Today</button>
-                <button type="button" data-days="7" class="active">7 days</button>
-                <button type="button" data-days="30">30 days</button>
-                <button type="button" data-days="0">All</button>
-              </div>
-            </header>
-            <section class="df-apps-summary" id="dfAppsSummary" data-apps-summary></section>
-            <section class="df-apps-grid" id="dfAppsGrid" data-apps-grid></section>
           </div>
         </div>
         <!-- Documentation -->
@@ -820,7 +801,7 @@ try {
             <button type="button" class="lm-settings-nav-item active" data-settings-panel="app-settings">Desktop app</button>
 
             <div class="lm-settings-nav-section">Usage</div>
-            <button type="button" class="lm-settings-nav-item" data-settings-panel="usage-apps">Token reports per app</button>
+            <button type="button" class="lm-settings-nav-item" data-settings-panel="usage-apps">Token usage</button>
 
             <div class="lm-settings-nav-section">Security</div>
             <button type="button" class="lm-settings-nav-item" data-settings-panel="sec-access">Sign-in &amp; keys</button>
@@ -1497,7 +1478,7 @@ try {
             </div>
 
             <div class="lm-settings-panel" data-settings-panel="usage-apps">
-              <div class="lm-settings-header"><h2>Token reports per app</h2></div>
+              <div class="lm-settings-header"><h2>Token usage</h2><div class="lm-settings-header-actions"><a class="lm-btn small" href="#usage" data-open-view="usage">Open full page with gateway details</a></div></div>
               <div class="df-usage-page" data-apps-usage="settings">
                 <header class="df-usage-head">
                   <p class="lm-hint lm-setting-desc" data-settings-search="tokens usage report apps cloud local claude deepseek chatgpt cost">Tokens each app used: local models through the gateway (port 8001), and cloud services that pass through the gateway or keep logs on this PC (Claude Code, DeepSeek Harness).</p>

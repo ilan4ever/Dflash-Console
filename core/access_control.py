@@ -326,6 +326,12 @@ GATEWAY_KEY_ROUTES = (
     'POST /v1/audio/transcriptions',
 )
 
+# Token usage of every app on this PC: programs on this PC only.
+GATEWAY_LOCAL_ONLY_ROUTES = (
+    'GET /v1/usage',
+    'GET /v1/usage/apps',
+)
+
 GATEWAY_SESSION_ROUTES = (
     'GET /openapi.json',
     'GET /docs',
@@ -358,6 +364,7 @@ def console_route_table() -> dict[tuple[str, str], str]:
 def gateway_route_table() -> dict[tuple[str, str], str]:
     table: dict[tuple[str, str], str] = {}
     table.update(_routes(KEY, GATEWAY_KEY_ROUTES))
+    table.update(_routes(LOCAL_ONLY, GATEWAY_LOCAL_ONLY_ROUTES))
     table.update(_routes(SESSION, GATEWAY_SESSION_ROUTES))
     return table
 

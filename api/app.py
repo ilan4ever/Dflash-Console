@@ -5018,6 +5018,7 @@ def _record_engine_route_usage(
     status: int,
     started: float,
     stream: bool,
+    caller: dict[str, str] | None = None,
 ) -> None:
     """Log a chat sent straight to an engine route (OneVoice uses this one)."""
     from core.usage_log import record_usage, usage_from_completion
@@ -5027,6 +5028,8 @@ def _record_engine_route_usage(
         model=model or server_id,
         route='local',
         target=server_id,
+        source=(caller or {}).get('project', ''),
+        process=(caller or {}).get('process', ''),
         usage=usage_from_completion(payload if isinstance(payload, dict) else None),
         status=status,
         duration_ms=(time.monotonic() - started) * 1000.0,
@@ -5070,6 +5073,12 @@ async def proxy_chat_completions(server_id: str, request: Request):
 
     usage_started = time.monotonic()
     log_usage = not request.headers.get(LOGGED_HEADER)
+    if log_usage:
+        from core.caller_process import caller_identity
+
+        caller = await asyncio.to_thread(caller_identity, request)
+    else:
+        caller = {}
     request_component = request_component_identity(request)
     component_key = str(request_component.get('component_key') or '').strip()
     component_role = str(request_component.get('component_role') or '').strip()
@@ -5418,7 +5427,7 @@ async def proxy_chat_completions(server_id: str, request: Request):
                     _record_engine_route_usage(
                         client_label, server_id,
                         str(live.get('active_model_id') or server.get('model_id') or ''),
-                        payload, status=200, started=usage_started, stream=True,
+                        payload, status=200, started=usage_started, stream=True, caller=caller,
                     )
                 mark_inference_end(
                     server_id,
@@ -5469,7 +5478,7 @@ async def proxy_chat_completions(server_id: str, request: Request):
             _record_engine_route_usage(
                 client_label, server_id, active_model,
                 payload if status_code < 400 else None,
-                status=status_code, started=usage_started, stream=False,
+                status=status_code, started=usage_started, stream=False, caller=caller,
             )
         if status_code >= 400:
             return JSONResponse(content=payload, status_code=status_code)

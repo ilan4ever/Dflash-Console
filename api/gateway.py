@@ -30,6 +30,7 @@ stopped and started together with the console.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -343,6 +344,42 @@ def _model_list_payload(request: Request, rows: list[dict[str, Any]]) -> dict[st
     return {'object': 'list', 'data': rows}
 
 
+_USAGE_LOOPBACK = {'127.0.0.1', '::1', 'localhost', '::ffff:127.0.0.1'}
+
+
+def _require_local_caller(request: Request) -> None:
+    host = str(getattr(request.client, 'host', '') or '')
+    if host not in _USAGE_LOOPBACK:
+        raise HTTPException(status_code=403, detail='Token usage is only available to programs on this PC.')
+
+
+@gateway_app.get('/v1/usage/apps')
+async def usage_apps(request: Request, days: float = 7) -> dict[str, Any]:
+    """Token report per app on this PC (same data as the Console's Token usage page).
+
+    ``days`` limits the window; 0 means everything kept.  Loopback callers only.
+    """
+    _require_local_caller(request)
+    from core.app_usage import build_all
+
+    return await asyncio.to_thread(build_all, days)
+
+
+@gateway_app.get('/v1/usage')
+async def usage_summary(request: Request, by: str = 'app', days: float = 0) -> dict[str, Any]:
+    """Gateway chats summed by ``app``, ``model``, ``route``, ``day`` or ``target``."""
+    _require_local_caller(request)
+    import time as _time
+
+    from core.usage_log import GROUP_KEYS, iter_usage_rows, summarize_usage
+
+    keys = [part.strip() for part in str(by or '').split(',') if part.strip() in GROUP_KEYS]
+    since = _time.time() - float(days) * 86400.0 if days and days > 0 else None
+    result = summarize_usage(iter_usage_rows(since=since), by=keys or ['app'])
+    result['days'] = days
+    return result
+
+
 @gateway_app.get('/v1/models')
 async def list_models(request: Request) -> dict[str, Any]:
     cfg = load_config()
@@ -607,6 +644,8 @@ def _record_gateway_usage(
         model=str(usage_meta.get('model') or ''),
         route=str(usage_meta.get('route') or 'local'),
         target=str(usage_meta.get('target') or ''),
+        source=str(usage_meta.get('source') or ''),
+        process=str(usage_meta.get('process') or ''),
         usage=usage,
         status=status,
         duration_ms=(_time.monotonic() - started) * 1000.0,
@@ -656,6 +695,17 @@ def _metered_stream(
     return wrapped()
 
 
+def _note_caller(request: Request, usage_meta: dict[str, Any] | None) -> None:
+    """Add the calling program (project folder, exe) to a usage record."""
+    if not usage_meta or 'source' in usage_meta:
+        return
+    from core.caller_process import caller_identity
+
+    who = caller_identity(request)
+    usage_meta['source'] = who.get('project', '')
+    usage_meta['process'] = who.get('process', '')
+
+
 async def _forward_chat(
     request: Request,
     url: str,
@@ -668,6 +718,7 @@ async def _forward_chat(
 
     started = _time.monotonic()
     body = body if body is not None else await request.body()
+    _note_caller(request, usage_meta)
     usage_added = False
     if usage_meta:
         from core.usage_log import request_usage_body
@@ -779,6 +830,7 @@ async def _forward_cloud_chat(
     import time as _time
 
     started = _time.monotonic()
+    _note_caller(request, usage_meta)
     usage_added = False
     if usage_meta:
         from core.usage_log import request_usage_body

@@ -86,6 +86,8 @@ def _parse_lines(data: bytes, project: str, session: str) -> list[dict[str, Any]
             'model': str(message.get('model') or ''),
             'project': str(entry.get('cwd') or project),
             'session': session,
+            # Which Claude Code surface wrote it: claude-vscode, cli, sdk-cli, ...
+            'entrypoint': str(entry.get('entrypoint') or ''),
         }
         for field in FIELDS:
             row[field] = _as_int(usage.get(field))
@@ -162,3 +164,31 @@ def summarize(rows: Iterable[dict[str, Any]], *, by: Iterable[str] = ('day',)) -
         bucket['total_tokens'] = sum(bucket[f] for f in FIELDS)
     ordered = sorted(groups.values(), key=lambda b: tuple(b[k] for k in keys), reverse=True)
     return {'source': 'claude-code', 'by': keys, 'groups': ordered, 'totals': totals}
+
+
+def _has_extension(folder: Path) -> bool:
+    try:
+        return any(p.name.lower().startswith('anthropic.claude-code') for p in folder.iterdir())
+    except OSError:
+        return False
+
+
+def surface_name(entrypoint: str) -> str:
+    """Human name of the Claude Code surface behind a log ``entrypoint``."""
+    ep = str(entrypoint or '').strip().lower()
+    if ep == 'claude-vscode':
+        # Cursor and VS Code both report claude-vscode; name the editor when
+        # only one of them has the Claude Code extension installed.
+        home = Path.home()
+        cursor = _has_extension(home / '.cursor' / 'extensions')
+        vscode = _has_extension(home / '.vscode' / 'extensions')
+        if cursor and not vscode:
+            return 'Cursor'
+        if vscode and not cursor:
+            return 'VS Code'
+        return 'Cursor / VS Code'
+    if ep in {'cli', ''}:
+        return 'Terminal'
+    if ep in {'sdk-cli', 'sdk-ts', 'sdk-py', 'claude-desktop', 'desktop'}:
+        return 'Desktop app / SDK'
+    return ep

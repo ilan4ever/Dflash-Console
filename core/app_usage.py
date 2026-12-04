@@ -66,9 +66,28 @@ def claude_rows(rows: Iterable[dict[str, Any]]) -> Iterable[dict[str, Any]]:
         prompt = r['input_tokens'] + r['cache_creation_input_tokens'] + r['cache_read_input_tokens']
         yield {
             'ts': r.get('ts'), 'day': r.get('day'), 'model': r.get('model'), 'provider': 'anthropic', 'route': 'cloud',
+            'entrypoint': r.get('entrypoint', ''),
             'prompt_tokens': prompt, 'cached_tokens': r['cache_read_input_tokens'],
             'completion_tokens': r['output_tokens'], 'total_tokens': prompt + r['output_tokens'],
         }
+
+
+def app_title(label: str, folder: str, shared: bool) -> str:
+    """Card title: the app's own name, plus its project folder when another
+    program sends the same name (two OneVoice checkouts both say "OneVoice AI")."""
+    if not folder or not shared:
+        return label
+    return f'{label} ({folder})'
+
+
+def gateway_report(label: str, folder: str, rows: list[dict[str, Any]],
+                   groups: dict[tuple[str, str], list[dict[str, Any]]]) -> dict[str, Any]:
+    shared = sum(1 for key in groups if key[0] == label) > 1
+    report = build_report(app_title(label, folder, shared), 'gateway', rows)
+    report['project'] = folder
+    processes = sorted({str(r.get('process') or '') for r in rows} - {''})
+    report['processes'] = processes
+    return report
 
 
 def _is_log_app(label: str) -> bool:
@@ -85,12 +104,12 @@ def build_all(days: float = 7) -> dict[str, Any]:
     errors: dict[str, str] = {}
 
     try:
-        gateway: dict[str, list[dict[str, Any]]] = {}
+        gateway: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for row in usage_log.iter_usage_rows(since=since):
             label = str(row.get('app') or 'unknown')
             if not _is_log_app(label):
-                gateway.setdefault(label, []).append(row)
-        reports += [build_report(app, 'gateway', rows) for app, rows in gateway.items()]
+                gateway.setdefault((label, str(row.get('source') or '')), []).append(row)
+        reports += [gateway_report(label, folder, rows, gateway) for (label, folder), rows in gateway.items()]
     except Exception as exc:  # one broken source must not hide the others
         errors['gateway'] = str(exc)
 
@@ -104,7 +123,12 @@ def build_all(days: float = 7) -> dict[str, Any]:
     try:
         roots = claude_code_usage.default_roots()
         if roots:
-            reports.append(build_report(CLAUDE_APP, 'claude-code', claude_rows(claude_code_usage.iter_usage_rows(roots, since=since))))
+            # One card per Claude Code surface (Cursor, desktop app, terminal).
+            by_surface: dict[str, list[dict[str, Any]]] = {}
+            for row in claude_rows(claude_code_usage.iter_usage_rows(roots, since=since)):
+                name = claude_code_usage.surface_name(row.get('entrypoint', ''))
+                by_surface.setdefault(name, []).append(row)
+            reports += [build_report(f'{CLAUDE_APP} · {name}', 'claude-code', rows) for name, rows in by_surface.items()]
     except Exception as exc:
         errors['claude-code'] = str(exc)
 

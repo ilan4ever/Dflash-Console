@@ -41,7 +41,7 @@
     const t = r.totals
     const cacheShare = t.prompt_tokens ? Math.round(t.cached_tokens / t.prompt_tokens * 100) : 0
     return `<article class="df-usage-card df-apps-card">
-      <header class="df-apps-cardhead"><div><h3>${esc(r.app)}</h3><span>${esc(SOURCE[r.source] || r.source)} · last ${ago(r.last_seen)}</span></div>
+      <header class="df-apps-cardhead"><div><h3>${esc(r.app)}</h3><span>${esc(SOURCE[r.source] || r.source)}${r.project ? ` · <b title="Project folder of the calling program">${esc(r.project)}</b>` : ''}${r.processes && r.processes.length ? ` · ${esc(r.processes.join(', '))}` : ''} · last ${ago(r.last_seen)}</span></div>
         <span class="df-kind ${kindCls}">${kindLabel}</span></header>
       <div class="df-usage-big">${fmt(t.total_tokens)}<small> tokens</small></div>
       <div class="df-apps-stats"><span>${fmt(t.requests)} requests</span><span>in ${fmt(t.prompt_tokens)}</span><span>out ${fmt(t.completion_tokens)}</span><span>${cacheShare}% cached</span></div>
@@ -57,7 +57,7 @@
     if (page.dataset.appsUsage === 'settings') {
       return view === 'settings' && !!page.closest('.lm-settings-panel.active')
     }
-    return view === 'apps'
+    return view === 'usage'
   }
 
   async function load(page) {

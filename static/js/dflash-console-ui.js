@@ -30,6 +30,7 @@
     catalog: 'Model catalog',
     downloads: 'Downloads',
     settings: 'Settings',
+    usage: 'Token usage',
     about: 'About DFlash Console',
   };
 
@@ -130,7 +131,8 @@
   }
 
   function setView(name, { persist = true, settingsPanel = null } = {}) {
-    const tab = String(name || 'server');
+    // App usage is now part of the Token usage page.
+    const tab = String(name || 'server') === 'apps' ? 'usage' : String(name || 'server');
     if (!validTabs.has(tab)) return;
     if (tab !== activeTab) onViewLeave(activeTab);
     activeTab = tab;
@@ -290,13 +292,10 @@
   }
 
   const MOBILE_SIDENAV_WIDTH_PX = 48;
+  const SIDENAV_RAIL_PX = 60;
 
   function applyMobileSidenavWidth() {
     if (!isNarrowLayout()) return;
-    if (document.body.classList.contains('df-sidenav-collapsed')) {
-      document.body.style.setProperty('--sidenav-width', '0px');
-      return;
-    }
     document.body.style.setProperty('--sidenav-width', `${MOBILE_SIDENAV_WIDTH_PX}px`);
   }
 
@@ -517,9 +516,17 @@
 
   function setSidenavCollapsed(collapsed, { persist = true } = {}) {
     document.body.classList.toggle('df-sidenav-collapsed', collapsed);
-    document.getElementById('sidenavRestoreBtn')?.classList.toggle('hidden', !collapsed);
+    // Collapsed is an icon rail, never hidden: the same button expands it.
+    document.getElementById('sidenavRestoreBtn')?.classList.add('hidden');
+    const collapseBtn = document.getElementById('sidenavCollapseBtn');
+    if (collapseBtn) {
+      const label = collapsed ? 'Show menu labels' : 'Collapse to icons';
+      collapseBtn.textContent = collapsed ? '▶' : '◀';
+      collapseBtn.title = label;
+      collapseBtn.setAttribute('aria-label', label);
+    }
     if (collapsed) {
-      document.body.style.setProperty('--sidenav-width', '0px');
+      document.body.style.setProperty('--sidenav-width', `${isNarrowLayout() ? MOBILE_SIDENAV_WIDTH_PX : SIDENAV_RAIL_PX}px`);
     } else if (isNarrowLayout()) {
       document.body.style.setProperty('--sidenav-width', `${MOBILE_SIDENAV_WIDTH_PX}px`);
     } else {
@@ -556,8 +563,9 @@
     if (!collapseBtn || !restoreBtn) return;
 
     collapseBtn.addEventListener('click', () => {
-      if (isNarrowLayout()) mobileSidenavOpen = false;
-      setSidenavCollapsed(true);
+      const collapse = !document.body.classList.contains('df-sidenav-collapsed');
+      if (isNarrowLayout()) mobileSidenavOpen = !collapse;
+      setSidenavCollapsed(collapse);
     });
     restoreBtn.addEventListener('click', () => {
       if (isNarrowLayout()) mobileSidenavOpen = true;

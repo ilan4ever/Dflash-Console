@@ -207,6 +207,8 @@ def record_usage(
     model: str,
     route: str,
     target: str = '',
+    source: str = '',
+    process: str = '',
     usage: dict[str, Any] | None = None,
     status: int = 200,
     duration_ms: float = 0.0,
@@ -225,6 +227,9 @@ def record_usage(
             'model': str(model or ''),
             'route': str(route or 'local'),
             'target': str(target or ''),
+            # The calling program: its C:\dev project folder and exe name.
+            'source': str(source or ''),
+            'process': str(process or ''),
             'status': int(status or 0),
             'stream': bool(stream),
             'duration_ms': round(float(duration_ms or 0.0), 1),
