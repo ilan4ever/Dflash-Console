@@ -3144,11 +3144,32 @@ async def _run_status_build(include_external: bool) -> None:
         )
 
 
+def _with_live_client_badges(payload: Any) -> Any:
+    """Recompute each engine's app labels: the status snapshot can be seconds old."""
+    if not isinstance(payload, dict):
+        return payload
+    from core.client_identity import engine_client_badges
+
+    for server in payload.get('servers') or []:
+        if not isinstance(server, dict) or 'client_badges' not in server:
+            continue
+        badges = engine_client_badges(str(server.get('id') or ''), server.get('loaded_by'))
+        server['client_badges'] = badges
+        for card in server.get('visible_cards') or []:
+            if isinstance(card, dict) and 'client_badges' in card:
+                card['client_badges'] = badges
+    return payload
+
+
 @app.get('/api/servers')
 async def servers_status(
     include_external: bool = Query(default=True),
     fresh: bool = Query(default=False),
 ) -> dict[str, Any]:
+    return _with_live_client_badges(await _servers_status(include_external=include_external, fresh=fresh))
+
+
+async def _servers_status(*, include_external: bool, fresh: bool) -> dict[str, Any]:
     from core.runtime import _cached_status_payload
 
     # The Engines page must not wait on nvidia-smi or a full external GPU scan.
@@ -4988,6 +5009,31 @@ def cancel_server_inference(server_id: str) -> dict[str, Any]:
     }
 
 
+def _record_engine_route_usage(
+    client_label: str,
+    server_id: str,
+    model: str,
+    payload: Any,
+    *,
+    status: int,
+    started: float,
+    stream: bool,
+) -> None:
+    """Log a chat sent straight to an engine route (OneVoice uses this one)."""
+    from core.usage_log import record_usage, usage_from_completion
+
+    record_usage(
+        app=client_label,
+        model=model or server_id,
+        route='local',
+        target=server_id,
+        usage=usage_from_completion(payload if isinstance(payload, dict) else None),
+        status=status,
+        duration_ms=(time.monotonic() - started) * 1000.0,
+        stream=stream,
+    )
+
+
 @app.post('/api/servers/{server_id}/v1/chat/completions')
 async def proxy_chat_completions(server_id: str, request: Request):
     import asyncio
@@ -5020,6 +5066,10 @@ async def proxy_chat_completions(server_id: str, request: Request):
 
     cfg = load_config()
     client_label = _request_client_label(request)
+    from core.usage_log import LOGGED_HEADER
+
+    usage_started = time.monotonic()
+    log_usage = not request.headers.get(LOGGED_HEADER)
     request_component = request_component_identity(request)
     component_key = str(request_component.get('component_key') or '').strip()
     component_role = str(request_component.get('component_role') or '').strip()
@@ -5364,6 +5414,12 @@ async def proxy_chat_completions(server_id: str, request: Request):
                         api_url=api_url,
                         model_id=str(live.get('active_model_id') or server.get('model_id') or ''),
                     )
+                if log_usage:
+                    _record_engine_route_usage(
+                        client_label, server_id,
+                        str(live.get('active_model_id') or server.get('model_id') or ''),
+                        payload, status=200, started=usage_started, stream=True,
+                    )
                 mark_inference_end(
                     server_id,
                     client_label=client_label,
@@ -5409,6 +5465,12 @@ async def proxy_chat_completions(server_id: str, request: Request):
             content_type=content_type,
             server_id=server_id,
         )
+        if log_usage:
+            _record_engine_route_usage(
+                client_label, server_id, active_model,
+                payload if status_code < 400 else None,
+                status=status_code, started=usage_started, stream=False,
+            )
         if status_code >= 400:
             return JSONResponse(content=payload, status_code=status_code)
         guard = empty_completion_guard(payload)

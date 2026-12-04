@@ -154,3 +154,13 @@ def test_metered_stream_hides_added_usage_chunk_but_still_records_it(monkeypatch
     assert asyncio.run(collect(True)) == parts[0] + parts[2]
     assert usage in recorded[-1]
     assert asyncio.run(collect(False)) == b''.join(parts)
+
+
+def test_usage_from_completion_prefers_usage_then_timings():
+    from core.usage_log import usage_from_completion
+
+    assert usage_from_completion({'usage': {'prompt_tokens': 3}}) == {'prompt_tokens': 3}
+    got = usage_from_completion({'timings': {'prompt_n': 10, 'predicted_n': 4, 'cache_n': 90}})
+    assert got == {'prompt_tokens': 100, 'completion_tokens': 4, 'prompt_tokens_details': {'cached_tokens': 90}}
+    assert usage_from_completion({'timings': {}}) is None
+    assert usage_from_completion(None) is None

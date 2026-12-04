@@ -116,6 +116,33 @@ def request_usage_body(body: bytes) -> bytes:
     return json.dumps(payload).encode('utf-8')
 
 
+# Header the gateway sets on chats it forwards to an engine route after
+# logging them itself, so the engine route does not log them a second time.
+LOGGED_HEADER = 'X-DFlash-Usage-Logged'
+
+
+def usage_from_completion(payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Usage of one finished chat: its ``usage`` block, else llama-server ``timings``."""
+    if not isinstance(payload, dict):
+        return None
+    usage = payload.get('usage')
+    if isinstance(usage, dict) and usage:
+        return usage
+    timings = payload.get('timings')
+    if not isinstance(timings, dict):
+        return None
+    prompt = _as_int(timings.get('prompt_n'))
+    output = _as_int(timings.get('predicted_n'))
+    cached = _as_int(timings.get('cache_n')) or 0
+    if prompt is None and output is None:
+        return None
+    return {
+        'prompt_tokens': (prompt or 0) + cached,
+        'completion_tokens': output or 0,
+        'prompt_tokens_details': {'cached_tokens': cached},
+    }
+
+
 def _is_usage_only_event(event: bytes) -> bool:
     """True for the extra SSE chunk ``include_usage`` adds: usage, no choices."""
     for line in event.decode('utf-8', errors='replace').splitlines():

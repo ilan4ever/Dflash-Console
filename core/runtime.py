@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from core.client_identity import (
     display_loaded_by_label,
+    engine_client_badges,
     resolve_active_clients,
     resolve_active_components,
     resolve_engine_client_label,
@@ -962,6 +963,7 @@ def _build_embedding_server_status(
     )
     loaded_by = resolve_engine_client_label(str(entry.get('id') or ''), entry.get('loaded_by'))
     active_clients = resolve_active_clients(str(entry.get('id') or ''), entry.get('loaded_by'))
+    client_badges = engine_client_badges(str(entry.get('id') or ''), entry.get('loaded_by'))
     active_components = resolve_active_components(
         str(entry.get('id') or ''),
         stored_component_key=entry.get('component_key'),
@@ -988,6 +990,7 @@ def _build_embedding_server_status(
         card['app_label'] = loaded_by
         card['loaded_by'] = loaded_by
         card['active_clients'] = active_clients
+        card['client_badges'] = client_badges
         card['active_components'] = active_components
         card['component_key'] = primary_component.get('component_key', '')
         card['component_label'] = primary_component.get('component_label', '')
@@ -1083,6 +1086,7 @@ def _build_embedding_server_status(
         'gpu_layers_max': gpu_layers_max_for(entry, cfg=cfg),
         'inference_stats': inference_stats,
         'active_clients': active_clients,
+        'client_badges': client_badges,
         'loaded_by': loaded_by,
         'active_components': active_components,
         'component_key': primary_component.get('component_key', ''),
@@ -1392,6 +1396,7 @@ def build_server_status(
 
     loaded_by = resolve_engine_client_label(server_id, server.get('loaded_by'))
     active_clients = resolve_active_clients(server_id, server.get('loaded_by'))
+    client_badges = engine_client_badges(server_id, server.get('loaded_by'))
     active_components = resolve_active_components(
         server_id,
         stored_component_key=server.get('component_key'),
@@ -1408,6 +1413,7 @@ def build_server_status(
         card['app_label'] = loaded_by
         card['loaded_by'] = loaded_by
         card['active_clients'] = active_clients
+        card['client_badges'] = client_badges
         card['active_components'] = active_components
         card['component_key'] = primary_component.get('component_key', '')
         card['component_label'] = primary_component.get('component_label', '')
@@ -1527,6 +1533,7 @@ def build_server_status(
         'model_context_max': context_max_for_server(server, cfg=cfg),
         'inference_stats': inference_stats,
         'active_clients': active_clients,
+        'client_badges': client_badges,
         'loaded_by': loaded_by,
         'active_components': active_components,
         'component_key': primary_component.get('component_key', ''),

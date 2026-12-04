@@ -2,7 +2,6 @@
 (function () {
   'use strict'
   let days = 7
-  let busy = false
   const fmt = (n) => {
     const v = Number(n || 0)
     if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B'
@@ -52,13 +51,26 @@
     </article>`
   }
 
-  async function load() {
-    if (busy) return
-    busy = true
-    const summary = document.getElementById('dfAppsSummary')
-    const grid = document.getElementById('dfAppsGrid')
+  // The report shows on the App usage page and in Settings > Token reports per app.
+  function isShown(page) {
+    const view = document.body.dataset.activeView
+    if (page.dataset.appsUsage === 'settings') {
+      return view === 'settings' && !!page.closest('.lm-settings-panel.active')
+    }
+    return view === 'apps'
+  }
+
+  async function load(page) {
+    if (!page) {
+      document.querySelectorAll('[data-apps-usage]').forEach(p => { if (isShown(p)) load(p) })
+      return
+    }
+    if (page._busy) return
+    page._busy = true
+    const summary = page.querySelector('[data-apps-summary]')
+    const grid = page.querySelector('[data-apps-grid]')
     try {
-      const res = await fetch(`/api/usage/apps?days=${days}`, { credentials: 'same-origin' })
+      const res = await fetch(`/api/usage/apps?days=${page._days ?? days}`, { credentials: 'same-origin' })
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
       const data = await res.json()
       const errs = Object.entries(data.errors || {}).map(([k, v]) => `<p class="lm-hint">${esc(k)}: ${esc(v)}</p>`).join('')
@@ -71,22 +83,30 @@
     } catch (error) {
       summary.innerHTML = `<p class="lm-hint">Could not load app usage: ${esc(error.message)}</p>`
     } finally {
-      busy = false
+      page._busy = false
     }
   }
 
   function init() {
-    const page = document.getElementById('dfAppsPage')
-    if (!page) return
-    page.querySelectorAll('.df-usage-range button').forEach(btn => btn.addEventListener('click', () => {
-      days = Number(btn.dataset.days)
-      page.querySelectorAll('.df-usage-range button').forEach(b => b.classList.toggle('active', b === btn))
-      load()
-    }))
-    const visible = () => document.body.dataset.activeView === 'apps'
-    new MutationObserver(() => { if (visible()) load() }).observe(document.body, { attributes: true, attributeFilter: ['data-active-view'] })
-    setInterval(() => { if (visible() && !document.hidden) load() }, 60000)
-    if (visible()) load()
+    const pages = [...document.querySelectorAll('[data-apps-usage]')]
+    if (!pages.length) return
+    for (const page of pages) {
+      page._days = days
+      page.querySelectorAll('.df-usage-range button').forEach(btn => btn.addEventListener('click', () => {
+        page._days = Number(btn.dataset.days)
+        page.querySelectorAll('.df-usage-range button').forEach(b => b.classList.toggle('active', b === btn))
+        load(page)
+      }))
+    }
+    const refreshShown = () => pages.forEach(p => { if (isShown(p)) load(p) })
+    new MutationObserver(refreshShown).observe(document.body, { attributes: true, attributeFilter: ['data-active-view'] })
+    // Settings switches panels by toggling .active on them.
+    pages.forEach(p => {
+      const panel = p.closest('.lm-settings-panel')
+      if (panel) new MutationObserver(() => { if (isShown(p)) load(p) }).observe(panel, { attributes: true, attributeFilter: ['class'] })
+    })
+    setInterval(() => { if (!document.hidden) refreshShown() }, 60000)
+    refreshShown()
   }
 
   document.addEventListener('DOMContentLoaded', init)

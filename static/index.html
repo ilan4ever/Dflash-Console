@@ -563,7 +563,7 @@ try {
         </div>
         <!-- App usage -->
         <div class="lm-view" data-view="apps">
-          <div class="df-usage-page" id="dfAppsPage">
+          <div class="df-usage-page" id="dfAppsPage" data-apps-usage="page">
             <header class="df-usage-head">
               <div>
                 <h1>App usage</h1>
@@ -576,8 +576,8 @@ try {
                 <button type="button" data-days="0">All</button>
               </div>
             </header>
-            <section class="df-apps-summary" id="dfAppsSummary"></section>
-            <section class="df-apps-grid" id="dfAppsGrid"></section>
+            <section class="df-apps-summary" id="dfAppsSummary" data-apps-summary></section>
+            <section class="df-apps-grid" id="dfAppsGrid" data-apps-grid></section>
           </div>
         </div>
         <!-- Documentation -->
@@ -809,6 +809,9 @@ try {
 
             <div class="lm-settings-nav-section">General</div>
             <button type="button" class="lm-settings-nav-item active" data-settings-panel="app-settings">Desktop app</button>
+
+            <div class="lm-settings-nav-section">Usage</div>
+            <button type="button" class="lm-settings-nav-item" data-settings-panel="usage-apps">Token reports per app</button>
 
             <div class="lm-settings-nav-section">Security</div>
             <button type="button" class="lm-settings-nav-item" data-settings-panel="sec-access">Sign-in &amp; keys</button>
@@ -1482,6 +1485,23 @@ try {
                 </div>
                 <pre class="lm-metadata-pre lm-mcp-json" id="settingsMcpJson">{}</pre>
               </section>
+            </div>
+
+            <div class="lm-settings-panel" data-settings-panel="usage-apps">
+              <div class="lm-settings-header"><h2>Token reports per app</h2></div>
+              <div class="df-usage-page" data-apps-usage="settings">
+                <header class="df-usage-head">
+                  <p class="lm-hint lm-setting-desc" data-settings-search="tokens usage report apps cloud local claude deepseek chatgpt cost">Tokens each app used: local models through the gateway (port 8001), and cloud services that pass through the gateway or keep logs on this PC (Claude Code, DeepSeek Harness).</p>
+                  <div class="df-usage-range" role="group" aria-label="Time range">
+                    <button type="button" data-days="1">Today</button>
+                    <button type="button" data-days="7" class="active">7 days</button>
+                    <button type="button" data-days="30">30 days</button>
+                    <button type="button" data-days="0">All</button>
+                  </div>
+                </header>
+                <section class="df-apps-summary" data-apps-summary></section>
+                <section class="df-apps-grid" data-apps-grid></section>
+              </div>
             </div>
 
             <div class="lm-settings-panel" data-settings-panel="int-api-providers">

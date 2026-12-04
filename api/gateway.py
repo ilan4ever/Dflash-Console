@@ -676,6 +676,10 @@ async def _forward_chat(
         body = request_usage_body(body)
         usage_added = body is not requested
     headers = _pick_headers(request)
+    if usage_meta:
+        from core.usage_log import LOGGED_HEADER
+
+        headers[LOGGED_HEADER] = '1'
     if filter_reasoning:
         headers['x-disable-reasoning'] = '1'
     # The request body may already have been consumed by the route handler.
