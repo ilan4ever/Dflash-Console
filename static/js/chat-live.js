@@ -1040,8 +1040,10 @@
   }
 
   const SPEAK_BUTTON = '<button type="button" class="df-chat-speak-btn" data-chat-speak title="Listen" aria-label="Read this message aloud">'
-    + '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-    + '<path d="M11 5 6 9H3v6h3l5 4z"/><path class="df-wave" d="M15.5 8.5a5 5 0 0 1 0 7"/><path class="df-wave" d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>';
+    + '<svg class="df-ico" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">'
+    + '<path d="M4 9.2h3.2L12 5v14l-4.8-4.2H4a1 1 0 0 1-1-1v-3.6a1 1 0 0 1 1-1z" fill="url(#dfIcoSpeaker)"/>'
+    + '<path class="df-wave" d="M15.5 9a4.2 4.2 0 0 1 0 6" fill="none" stroke="url(#dfIcoSpeaker)" stroke-width="2" stroke-linecap="round"/>'
+    + '<path class="df-wave" d="M18.3 6.3a8 8 0 0 1 0 11.4" fill="none" stroke="url(#dfIcoSpeaker)" stroke-width="2" stroke-linecap="round"/></svg></button>';
 
   function renderMessages() {
     const box = document.getElementById('chatMessages');

@@ -13443,3 +13443,50 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
   color: #fff;
   box-shadow: 0 0 14px rgba(139, 92, 246, 0.45);
 }
+
+/* ----- Rich icons (gradients live in the hidden .df-icon-defs SVG) ----- */
+.df-icon-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.df-shell .df-ico {
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.df-shell .df-chat-input-icon:hover:not(:disabled) .df-ico,
+.df-shell .df-chat-speak-btn:hover .df-ico {
+  transform: scale(1.1);
+  filter: drop-shadow(0 0 6px rgba(167, 139, 250, 0.55));
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-input-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-mic-btn.is-recording .df-ico-mic-head {
+  fill: #fff;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-mic-btn.is-recording .df-ico-mic-stand {
+  stroke: #fff;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-send .df-ico-send {
+  transform: translate(-1px, 1px);
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-send:hover:not(:disabled) .df-ico-send {
+  transform: translate(1px, -1px);
+}
+
+.df-shell .df-nav-icon .df-ico-chat {
+  width: 22px;
+  height: 22px;
+}
