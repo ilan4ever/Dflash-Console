@@ -39,9 +39,9 @@
             <span class="df-nav-icon" aria-hidden="true">⌕</span>
             <span class="df-nav-label">Model catalog</span>
           </button>
-          <button type="button" class="df-nav-item lm-tab" data-tab="chat" title="Playground">
-            <span class="df-nav-icon" aria-hidden="true">▷</span>
-            <span class="df-nav-label">Playground</span>
+          <button type="button" class="df-nav-item lm-tab" data-tab="chat" title="Chat">
+            <span class="df-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg></span>
+            <span class="df-nav-label">Chat</span>
           </button>
           <button type="button" class="df-nav-item lm-tab" data-tab="devices" title="Nodes">
             <span class="df-nav-icon" aria-hidden="true">◎</span>
@@ -149,7 +149,7 @@
 
     <header class="lm-topnav" hidden aria-hidden="true">
       <nav class="lm-tabs">
-        <button class="lm-tab" data-tab="chat">Playground</button>
+        <button class="lm-tab" data-tab="chat">Chat</button>
         <button class="lm-tab active" data-tab="server">Engines</button>
         <button class="lm-tab" data-tab="models">Models</button>
         <button class="lm-tab" data-tab="devices">Nodes</button>
@@ -168,18 +168,19 @@ try {
 </script>
       <div class="lm-main">
 
-        <!-- Playground (chat) -->
+        <!-- Chat (also Speak, Transcribe, Embed) -->
         <div class="lm-view" data-view="chat">
           <div class="df-chat-layout">
             <aside class="df-chat-sidebar" aria-label="Chat sessions">
-              <button type="button" class="lm-btn primary small df-chat-new" id="chatNewBtn">New chat</button>
+              <button type="button" class="lm-btn primary small df-chat-new" id="chatNewBtn"><span class="df-chat-new-plus" aria-hidden="true">+</span> New chat</button>
+              <div class="df-chat-sidebar-title">Recent chats</div>
               <div class="df-chat-session-list" id="chatSessionList"></div>
               <div class="df-chat-sidebar-resize-handle" id="chatSidebarResizeHandle" role="separator" aria-orientation="vertical" aria-label="Resize chat sessions" tabindex="0"></div>
             </aside>
             <div class="df-chat-main">
               <header class="df-chat-head">
                 <div class="df-chat-toolbar">
-                  <div class="df-chat-mode" role="tablist" aria-label="Playground mode">
+                  <div class="df-chat-mode" role="tablist" aria-label="Chat mode">
                     <button type="button" class="lm-filter-chip active" data-playground-mode="chat" role="tab" aria-selected="true">Chat</button>
                     <button type="button" class="lm-filter-chip" data-playground-mode="speak" role="tab" aria-selected="false">Speak</button>
                     <button type="button" class="lm-filter-chip" data-playground-mode="transcribe" role="tab" aria-selected="false">Transcribe</button>
@@ -217,10 +218,16 @@ try {
               <div class="df-chat-body">
                 <div class="df-chat-messages" id="chatMessages" aria-live="polite"></div>
                 <div class="df-chat-welcome" id="chatWelcome">
-                  <div class="df-chat-welcome-icon" aria-hidden="true">▷</div>
-                  <h2>Playground</h2>
-                  <p>Pick an <strong>Engine</strong> (DFlash, vLLM, Transformers, or FreeToken), then a model, then <strong>Load</strong>.</p>
-                  <p class="lm-hint">GGUF and DFlash 1 / DFlash 2 stacks stay on DFlash. Hugging Face folders use vLLM, Transformers, or FreeToken.</p>
+                  <img class="df-chat-welcome-mark" src="/assets/dflash_mark.svg" alt="" aria-hidden="true">
+                  <h2>What can I help you with?</h2>
+                  <p>Chat with any model on this PC. Pick an <strong>Engine</strong> and a <strong>Model</strong> above, press <strong>Load</strong>, then type below.</p>
+                  <div class="df-chat-suggestions" aria-label="Suggestions">
+                    <button type="button" class="df-chat-suggestion" data-chat-suggestion="Explain how speculative decoding makes a model faster, in simple words."><strong>Explain</strong><span>how speculative decoding speeds a model up</span></button>
+                    <button type="button" class="df-chat-suggestion" data-chat-suggestion="Write a Python function that reads a CSV file and prints the average of each numeric column."><strong>Write code</strong><span>a Python script that averages a CSV</span></button>
+                    <button type="button" class="df-chat-suggestion" data-chat-suggestion="Summarize the main points of the text I paste next, in five short bullets."><strong>Summarize</strong><span>a long text into five bullets</span></button>
+                    <button type="button" class="df-chat-suggestion" data-chat-suggestion="Give me three ideas for a weekend project with a local LLM, with first steps for each."><strong>Brainstorm</strong><span>weekend projects with a local LLM</span></button>
+                  </div>
+                  <p class="lm-hint">GGUF and DFlash 1 / DFlash 2 models use DFlash. Hugging Face folders use vLLM, Transformers or FreeToken.</p>
                 </div>
               </div>
               <footer class="df-chat-composer">
@@ -232,17 +239,18 @@ try {
                       <span class="df-chat-active-model-id" id="chatActiveModelId"></span>
                       <span class="df-chat-active-model-tag" id="chatActiveModelTag" hidden></span>
                     </div>
+                  </div>
                     <div class="df-chat-input-shell">
                     <input id="chatFilePick" type="file" accept="image/*,.txt,.md,.markdown,.json,.csv,.tsv,.log,.py,.js,.ts,.tsx,.jsx,.html,.css,.xml,.yaml,.yml,.toml,.ini,.cfg,.sql,.sh,.ps1" multiple hidden>
-                    <textarea id="chatInput" class="df-chat-input" rows="1" placeholder="Message the model… (Enter to send, Shift+Enter for newline)" disabled></textarea>
+                    <textarea id="chatInput" class="df-chat-input" rows="1" placeholder="Message the model…" disabled></textarea>
                     <div class="df-chat-input-actions">
                       <button type="button" class="df-chat-input-icon df-chat-attach-btn" id="chatAttachBtn" title="Attach images or text files" aria-label="Attach files">📎</button>
+                      <span class="df-chat-input-hint">Enter to send · Shift+Enter for a new line</span>
                       <button type="button" class="df-chat-input-icon df-chat-clear-btn" id="chatClearBtn" title="Clear this chat" aria-label="Clear this chat" disabled>×</button>
+                      <button type="button" class="lm-btn primary df-chat-send" id="chatSendBtn" disabled aria-label="Send message" title="Send (Enter)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
                     </div>
                   </div>
-                  </div>
                 </div>
-                <button type="button" class="lm-btn primary df-chat-send" id="chatSendBtn" disabled aria-label="Send message">Send</button>
               </footer>
               <div class="df-chat-status" id="chatStatus" aria-live="polite"></div>
               <section class="df-speak-panel hidden" id="speakPanel" aria-label="Text to speech">
@@ -831,7 +839,7 @@ try {
           <div class="lm-settings-content">
             <div class="lm-settings-panel" data-settings-panel="dl-components">
               <div class="lm-settings-header"><h2>Downloads &amp; engines</h2></div>
-              <p class="lm-setting-desc" data-settings-search="vllm transformers freetoken piper whisper downloads install engine modules">Everything you download after setup: LLM engines (vLLM, Transformers, FreeToken), speech runtimes, and Hugging Face model downloads. Install an engine here, then pick it on the Engines, Playground, or Models tab and load a model.</p>
+              <p class="lm-setting-desc" data-settings-search="vllm transformers freetoken piper whisper downloads install engine modules">Everything you download after setup: LLM engines (vLLM, Transformers, FreeToken), speech runtimes, and Hugging Face model downloads. Install an engine here, then pick it on the Engines, Chat, or Models tab and load a model.</p>
 
               <section class="lm-settings-section lm-component-update-settings" data-settings-search="automatic engine updates versions pypi free token vllm transformers">
                 <div class="lm-setting-row">
@@ -1464,7 +1472,7 @@ try {
               <section class="lm-settings-section">
                 <div class="lm-settings-section-head">
                   <strong>OpenAI-compatible engines</strong>
-                  <p class="lm-setting-desc">These URLs work today with Playground, API clients, and many integrations</p>
+                  <p class="lm-setting-desc">These URLs work today with Chat, API clients, and many integrations</p>
                 </div>
                 <div id="settingsMcpEngines" class="lm-mcp-engine-list"></div>
               </section>
@@ -1555,7 +1563,7 @@ try {
                   <label class="lm-toggle"><input type="checkbox" id="runtimeStopOthersToggle"><span class="lm-toggle-track"></span></label>
                 </div>
                 <div class="lm-setting-row">
-                  <div><strong>Warn when a runtime runs on CPU</strong><p class="lm-setting-desc">Show a reminder in the Playground when the active TTS/STT runtime is set to CPU</p></div>
+                  <div><strong>Warn when a runtime runs on CPU</strong><p class="lm-setting-desc">Show a reminder on the Chat page when the active TTS/STT runtime is set to CPU</p></div>
                   <label class="lm-toggle"><input type="checkbox" id="runtimeCpuWarnToggle"><span class="lm-toggle-track"></span></label>
                 </div>
               </section>

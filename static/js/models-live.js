@@ -1096,7 +1096,7 @@
     if (isCloudApiModel(model)) {
       // Mirror local engine-label + Load layout: muted Ready status + Chat (no fake Load).
       const ready = '<span class="lm-engine-pick-label" title="Cloud API model — ready to chat (no local load)">Ready</span>';
-      const chat = actionButton('open-chat', 'Chat', 'Open Playground with this model');
+      const chat = actionButton('open-chat', 'Chat', 'Open Chat with this model');
       return actionStackHtml([ready, chat]);
     }
     if (canLoadInConsole(model)) {
@@ -2565,7 +2565,7 @@
 
   function libraryMobileActionHtml(model) {
     if (isCloudApiModel(model)) {
-      return actionButton('open-chat', 'Chat', 'Open Playground with this model')
+      return actionButton('open-chat', 'Chat', 'Open Chat with this model')
         .replace(/\btiny\b/g, 'small');
     }
     if (isStackUnloading(model) || isStackBooting(model)) {
@@ -3333,7 +3333,7 @@
       ${isDflashAccelerator(model)
         ? '<div class="df-stack-preflight df-model-stack-preflight is-unavailable">Accelerators are loaded only with a full target model.</div>'
         : isCloudApiModel(model)
-          ? '<button type="button" data-cmd="open-chat">Chat in Playground</button>'
+          ? '<button type="button" data-cmd="open-chat">Open in Chat</button>'
           : `<button type="button" data-cmd="load"${model.loadable ? '' : ' disabled'}>Load to Server</button>`}
       <button type="button" data-cmd="delete"${(canDelete && !isCloudApiModel(model)) ? '' : ' disabled'}>Delete</button>`;
 

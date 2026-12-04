@@ -10,7 +10,7 @@
   const pageActions = document.querySelector('.df-page-actions');
 
   const titles = {
-    chat: 'Playground',
+    chat: 'Chat',
     server: 'Developer',
     models: '',
     devices: 'LM Link',
@@ -22,7 +22,7 @@
   };
 
   const pageTitles = {
-    chat: 'Playground',
+    chat: 'Chat',
     server: 'Engines',
     models: 'Model library',
     devices: 'Remote nodes',

@@ -5918,7 +5918,7 @@
         visionEl.title = mmproj ? mmproj : 'Vision-capable; add a mmproj projector to enable images.';
       } else {
         visionEl.textContent = 'No';
-        visionEl.title = 'Model is not vision-capable; image attachments will be hidden in the Playground.';
+        visionEl.title = 'Model is not vision-capable; image attachments will be hidden in Chat.';
       }
     }
 

@@ -1802,6 +1802,15 @@
       event.target.value = '';
     });
     document.getElementById('chatSendBtn')?.addEventListener('click', () => void sendMessage());
+    // Welcome suggestions fill the box; the user still presses Send.
+    document.getElementById('chatWelcome')?.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-chat-suggestion]');
+      const input = document.getElementById('chatInput');
+      if (!chip || !input) return;
+      input.value = chip.dataset.chatSuggestion || '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (!input.disabled) input.focus();
+    });
     document.getElementById('chatLoadBtn')?.addEventListener('click', () => void loadCheckpoint());
     document.getElementById('chatGotoEnginesBtn')?.addEventListener('click', gotoEnginesTab);
     setupChatSidebarResize();
