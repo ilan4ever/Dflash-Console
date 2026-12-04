@@ -384,7 +384,9 @@ class ConfigTests(unittest.TestCase):
             {'path': r'C:\models\whisper\w.gguf', 'modality': 'speech-to-text', 'runtime_id': 'stt'},
             {'path': r'C:\models\llm\l.gguf', 'modality': 'llm', 'runtime_id': 'llama-server', 'server_id': 'srv'},
         ]
-        with patch('api.app.list_local_models', return_value={'models': rows}):
+        # No cloud rows: the live config may list API providers.
+        with patch('api.app.list_local_models', return_value={'models': rows}), \
+                patch('core.api_providers.catalog_rows_for_providers', return_value=[]):
             payload = models_catalog()
         routes = {m['path']: m['load_route'] for m in payload['models']}
         self.assertEqual(routes[r'C:\models\whisper\w.gguf']['path'], '/api/models/load')
