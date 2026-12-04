@@ -1223,6 +1223,52 @@ async def api_shutdown() -> dict[str, Any]:
     return {'success': True, 'app': 'DFlash Console', 'message': 'shutting down'}
 
 
+@app.get('/api/usage')
+def usage_summary(by: str = 'app', days: float = 0, raw: bool = False) -> dict[str, Any]:
+    """Token usage of gateway chat requests, summed from ``logs/usage.jsonl``.
+
+    ``by`` is a comma list of ``app``, ``model``, ``route``, ``day`` and
+    ``target``.  ``days`` limits the window (0 = everything kept).  ``raw``
+    adds the matching rows, newest last (at most 500).
+    """
+    import time as _time
+
+    from core.usage_log import GROUP_KEYS, iter_usage_rows, summarize_usage
+
+    keys = [part.strip() for part in str(by or '').split(',') if part.strip() in GROUP_KEYS]
+    since = _time.time() - float(days) * 86400.0 if days and days > 0 else None
+    rows = list(iter_usage_rows(since=since))
+    result = summarize_usage(rows, by=keys or ['app'])
+    result['days'] = days
+    if raw:
+        result['rows'] = rows[-500:]
+    return result
+
+
+@app.get('/api/usage/apps')
+def usage_apps(days: float = 7) -> dict[str, Any]:
+    """One token report per app: gateway clients, DeepSeek Harness logs, Claude Code logs."""
+    from core.app_usage import build_all
+
+    return build_all(days=days)
+
+
+@app.get('/api/usage/claude-code')
+def usage_claude_code(by: str = 'day', days: float = 30) -> dict[str, Any]:
+    """Claude Code token usage summed from its local session logs (read-only)."""
+    import time as _time
+
+    from core.claude_code_usage import GROUP_KEYS, default_roots, iter_usage_rows, summarize
+
+    keys = [part.strip() for part in str(by or '').split(',') if part.strip() in GROUP_KEYS]
+    since = _time.time() - float(days) * 86400.0 if days and days > 0 else None
+    roots = default_roots()
+    result = summarize(iter_usage_rows(roots, since=since), by=keys or ['day'])
+    result['days'] = days
+    result['found'] = bool(roots)
+    return result
+
+
 @app.get('/api/gpu-devices')
 def gpu_devices(request: Request = None) -> dict[str, Any]:  # type: ignore[assignment]
     from core.remote_gpu import with_shared_gpus

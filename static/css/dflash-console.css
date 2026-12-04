@@ -5109,3 +5109,51 @@ body.lm-resizing-hf-search .lm-search-split-handle {
   overflow-wrap: anywhere;
   user-select: all;
 }
+
+/* Token usage page */
+.df-usage-page { padding: 24px 28px; display: flex; flex-direction: column; gap: 22px; max-width: 1200px; }
+.df-usage-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.df-usage-head h1 { margin: 0 0 4px; font-size: 22px; }
+.df-usage-range { display: inline-flex; border: 1px solid var(--lm-border, #3a3a3a); border-radius: 8px; overflow: hidden; }
+.df-usage-range button { background: transparent; color: inherit; border: 0; padding: 6px 12px; cursor: pointer; font: inherit; }
+.df-usage-range button.active { background: var(--lm-accent, #4f8cff); color: #fff; }
+.df-usage-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.df-usage-card { border: 1px solid var(--lm-border, #3a3a3a); border-radius: 12px; padding: 16px; background: var(--lm-surface, rgba(255,255,255,0.03)); }
+.df-usage-card header { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.df-usage-card h3 { margin: 0; font-size: 15px; }
+.df-usage-card header span { font-size: 12px; opacity: 0.65; }
+.df-usage-big { font-size: 28px; font-weight: 600; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+.df-usage-big small { font-size: 13px; font-weight: 400; opacity: 0.6; }
+.df-usage-parts div { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; border-top: 1px solid var(--lm-border, rgba(255,255,255,0.06)); }
+.df-usage-parts span { opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 8px; }
+.df-usage-section h2 { font-size: 15px; margin: 0 0 8px; }
+.df-usage-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.df-usage-table th, .df-usage-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--lm-border, rgba(255,255,255,0.08)); }
+.df-usage-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.df-usage-barcell { width: 22%; }
+.df-usage-bar { display: block; height: 8px; border-radius: 4px; background: var(--lm-accent, #4f8cff); opacity: 0.8; }
+
+/* App usage page */
+.df-apps-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.df-apps-totals div { border: 1px solid var(--lm-border, #3a3a3a); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.df-apps-totals span { font-size: 12px; opacity: 0.65; }
+.df-apps-totals b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.df-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+.df-apps-cardhead { flex-direction: row !important; justify-content: space-between; align-items: flex-start; }
+.df-apps-card h4 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .6; }
+.df-kind { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.df-kind-local { background: rgba(46, 160, 67, .18); color: #3fb950; }
+.df-kind-cloud { background: rgba(79, 140, 255, .18); color: #79a8ff; }
+.df-kind-mixed { background: rgba(210, 153, 34, .18); color: #d29922; }
+.df-kind-none { background: rgba(128, 128, 128, .18); opacity: .7; }
+.df-apps-stats { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; opacity: .75; margin-bottom: 8px; }
+.df-apps-spark { display: flex; align-items: flex-end; gap: 2px; height: 36px; margin: 6px 0 2px; }
+.df-apps-spark span { flex: 1; background: var(--lm-accent, #4f8cff); opacity: .7; border-radius: 2px 2px 0 0; min-width: 3px; }
+.df-apps-row { display: grid; grid-template-columns: minmax(0, 1.4fr) 1fr auto; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; }
+.df-apps-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.df-apps-name em { font-style: normal; font-size: 10px; padding: 0 5px; border-radius: 4px; margin-left: 4px; }
+.df-route-local { background: rgba(46, 160, 67, .18); color: #3fb950; }
+.df-route-cloud { background: rgba(79, 140, 255, .18); color: #79a8ff; }
+.df-apps-meter { height: 6px; background: rgba(128, 128, 128, .15); border-radius: 3px; overflow: hidden; }
+.df-apps-meter i { display: block; height: 100%; background: var(--lm-accent, #4f8cff); }
+.df-apps-row b { font-variant-numeric: tabular-nums; }

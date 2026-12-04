@@ -48,6 +48,14 @@
           <span class="df-nav-icon" aria-hidden="true">⚙</span>
           <span class="df-nav-label">Settings</span>
         </button>
+        <button type="button" class="df-nav-item lm-tab" data-tab="usage">
+          <span class="df-nav-icon" aria-hidden="true">∑</span>
+          <span class="df-nav-label">Token usage</span>
+        </button>
+        <button type="button" class="df-nav-item lm-tab" data-tab="apps">
+          <span class="df-nav-icon" aria-hidden="true">▦</span>
+          <span class="df-nav-label">App usage</span>
+        </button>
         <button type="button" class="df-nav-item lm-tab" data-tab="docs">
           <span class="df-nav-icon" aria-hidden="true">📖</span>
           <span class="df-nav-label">Documentation</span>
@@ -531,6 +539,47 @@ try {
           </div>
         </div>
 
+        <!-- Token usage -->
+        <div class="lm-view" data-view="usage">
+          <div class="df-usage-page" id="dfUsagePage">
+            <header class="df-usage-head">
+              <div>
+                <h1>Token usage</h1>
+                <p class="lm-hint">Every chat through this Console's gateway, plus Claude Code from its logs on this PC.</p>
+              </div>
+              <div class="df-usage-range" role="group" aria-label="Time range">
+                <button type="button" data-days="1">Today</button>
+                <button type="button" data-days="7" class="active">7 days</button>
+                <button type="button" data-days="30">30 days</button>
+                <button type="button" data-days="0">All</button>
+              </div>
+            </header>
+            <section class="df-usage-cards" id="dfUsageCards"></section>
+            <section class="df-usage-section"><h2>By day</h2><div id="dfUsageDays"></div></section>
+            <section class="df-usage-section"><h2>By app</h2><div id="dfUsageApps"></div></section>
+            <section class="df-usage-section"><h2>By model</h2><div id="dfUsageModels"></div></section>
+            <section class="df-usage-section"><h2>Claude Code by model</h2><div id="dfUsageClaude"></div></section>
+          </div>
+        </div>
+        <!-- App usage -->
+        <div class="lm-view" data-view="apps">
+          <div class="df-usage-page" id="dfAppsPage">
+            <header class="df-usage-head">
+              <div>
+                <h1>App usage</h1>
+                <p class="lm-hint">One report per app. Cloud apps are read from their own logs or the gateway; local apps from the gateway.</p>
+              </div>
+              <div class="df-usage-range" role="group" aria-label="Time range">
+                <button type="button" data-days="1">Today</button>
+                <button type="button" data-days="7" class="active">7 days</button>
+                <button type="button" data-days="30">30 days</button>
+                <button type="button" data-days="0">All</button>
+              </div>
+            </header>
+            <section class="df-apps-summary" id="dfAppsSummary"></section>
+            <section class="df-apps-grid" id="dfAppsGrid"></section>
+          </div>
+        </div>
         <!-- Documentation -->
         <div class="lm-view" data-view="docs">
           <div class="df-docs-layout">
@@ -2306,6 +2355,8 @@ try {
   <script src="/static/js/release-notice.js"></script>
   <script src="/static/js/nodes-live.js"></script>
   <script src="/static/js/about-live.js"></script>
+  <script src="/static/js/usage-live.js"></script>
+  <script src="/static/js/apps-usage-live.js"></script>
   <script src="/static/js/bug-report-live.js"></script>
   <script src="/static/js/chat-live.js?v=0.3.278-caller"></script>
   <script src="/static/js/speak-live.js"></script>

@@ -584,14 +584,97 @@ async def list_models(request: Request) -> dict[str, Any]:
     return _model_list_payload(request, data)
 
 
+def _record_gateway_usage(
+    usage_meta: dict[str, Any] | None,
+    raw: bytes,
+    *,
+    stream: bool,
+    status: int,
+    started: float,
+) -> None:
+    """Append one finished gateway chat request to ``logs/usage.jsonl``."""
+    if not usage_meta:
+        return
+    import time as _time
+
+    from core.usage_log import record_usage, usage_from_response_bytes
+
+    usage = usage_from_response_bytes(raw, stream=stream) if status < 400 else None
+    if stream and usage is None and b'"error"' in raw[-4096:]:
+        status = status if status >= 400 else 502
+    record_usage(
+        app=str(usage_meta.get('app') or ''),
+        model=str(usage_meta.get('model') or ''),
+        route=str(usage_meta.get('route') or 'local'),
+        target=str(usage_meta.get('target') or ''),
+        usage=usage,
+        status=status,
+        duration_ms=(_time.monotonic() - started) * 1000.0,
+        stream=stream,
+    )
+
+
+def _metered_stream(
+    source: AsyncIterator[bytes],
+    usage_meta: dict[str, Any] | None,
+    started: float,
+    *,
+    hide_usage_chunk: bool = False,
+) -> AsyncIterator[bytes]:
+    """Pass a chat stream through and log its usage when it ends.
+
+    With *hide_usage_chunk* (the gateway, not the client, asked for usage) the
+    extra usage-only chunk is counted but not sent on, so clients see the same
+    stream as before usage logging.
+    """
+    if not usage_meta:
+        return source
+
+    from core.usage_log import STREAM_TAIL_BYTES, UsageChunkFilter
+
+    async def wrapped() -> AsyncIterator[bytes]:
+        tail = bytearray()
+        chunk_filter = UsageChunkFilter() if hide_usage_chunk else None
+        try:
+            async for chunk in source:
+                tail.extend(chunk)
+                if len(tail) > 2 * STREAM_TAIL_BYTES:
+                    del tail[:-STREAM_TAIL_BYTES]
+                if chunk_filter is None:
+                    yield chunk
+                    continue
+                passed = chunk_filter.feed(chunk)
+                if passed:
+                    yield passed
+            if chunk_filter is not None:
+                rest = chunk_filter.flush()
+                if rest:
+                    yield rest
+        finally:
+            _record_gateway_usage(usage_meta, bytes(tail), stream=True, status=200, started=started)
+
+    return wrapped()
+
+
 async def _forward_chat(
     request: Request,
     url: str,
     body: bytes | None = None,
     *,
     filter_reasoning: bool = False,
+    usage_meta: dict[str, Any] | None = None,
 ) -> Response:
+    import time as _time
+
+    started = _time.monotonic()
     body = body if body is not None else await request.body()
+    usage_added = False
+    if usage_meta:
+        from core.usage_log import request_usage_body
+
+        requested = body
+        body = request_usage_body(body)
+        usage_added = body is not requested
     headers = _pick_headers(request)
     if filter_reasoning:
         headers['x-disable-reasoning'] = '1'
@@ -657,12 +740,17 @@ async def _forward_chat(
                 yield json.dumps({'error': {'message': str(exc), 'type': 'stream_error'}}).encode('utf-8')
 
     if stream_requested:
-        return StreamingResponse(stream(), media_type='text/event-stream', headers=_STREAM_HEADERS)
+        return StreamingResponse(
+            _metered_stream(stream(), usage_meta, started, hide_usage_chunk=usage_added),
+            media_type='text/event-stream',
+            headers=_STREAM_HEADERS,
+        )
     async with httpx.AsyncClient(timeout=None) as client:
         upstream = await client.post(url, content=body, headers=headers)
         content = upstream.content
         media_type = upstream.headers.get('content-type', 'application/json')
         status = upstream.status_code
+    _record_gateway_usage(usage_meta, content, stream=False, status=status, started=started)
     if status >= 400:
         try:  # DFLASH_LOG_400_BODIES
             from pathlib import Path as _P
@@ -681,8 +769,19 @@ async def _forward_cloud_chat(
     *,
     provider: dict[str, Any],
     body: bytes,
+    usage_meta: dict[str, Any] | None = None,
 ) -> Response:
     """Proxy chat completions to an external OpenAI-compatible provider."""
+    import time as _time
+
+    started = _time.monotonic()
+    usage_added = False
+    if usage_meta:
+        from core.usage_log import request_usage_body
+
+        requested = body
+        body = request_usage_body(body)
+        usage_added = body is not requested
     from core.api_providers import chat_completions_url, resolve_provider_api_key
 
     api_key = resolve_provider_api_key(provider)
@@ -725,7 +824,11 @@ async def _forward_cloud_chat(
                 yield json.dumps({'error': {'message': str(exc), 'type': 'stream_error'}}).encode('utf-8')
 
     if stream_requested:
-        response = StreamingResponse(stream(), media_type='text/event-stream', headers=_STREAM_HEADERS)
+        response = StreamingResponse(
+            _metered_stream(stream(), usage_meta, started, hide_usage_chunk=usage_added),
+            media_type='text/event-stream',
+            headers=_STREAM_HEADERS,
+        )
         response.headers['X-DFlash-Provider-Id'] = provider_id
         return response
     async with httpx.AsyncClient(timeout=None) as client:
@@ -733,6 +836,7 @@ async def _forward_cloud_chat(
         content = upstream.content
         media_type = upstream.headers.get('content-type', 'application/json')
         status = upstream.status_code
+    _record_gateway_usage(usage_meta, content, stream=False, status=status, started=started)
     if status >= 400:
         error_payload = _upstream_error_payload(content, status)
         content = json.dumps(error_payload).encode('utf-8')
@@ -794,7 +898,12 @@ async def chat_completions(request: Request) -> Response:
                 body = None
         if body is None:
             body = await request.body()
-        response = await _forward_cloud_chat(request, provider=cloud_provider, body=body)
+        response = await _forward_cloud_chat(
+            request,
+            provider=cloud_provider,
+            body=body,
+            usage_meta={'app': client_label, 'model': model, 'route': 'cloud', 'target': provider_id},
+        )
         if isinstance(response, Response):
             response.headers['X-DFlash-Route'] = 'cloud'
             response.headers['X-DFlash-Provider-Id'] = provider_id
@@ -811,7 +920,12 @@ async def chat_completions(request: Request) -> Response:
         )
         body = await request.body() if not isinstance(payload, dict) else json.dumps(payload).encode('utf-8')
         url = f"{_console_base(cfg)}/api/servers/{sid}/v1/chat/completions"
-        response = await _forward_chat(request, url, body)
+        response = await _forward_chat(
+            request,
+            url,
+            body,
+            usage_meta={'app': client_label, 'model': model, 'route': 'local', 'target': sid},
+        )
         if isinstance(response, Response):
             response.headers['X-DFlash-Route'] = 'local'
             response.headers['X-DFlash-Server-Id'] = sid
@@ -870,7 +984,12 @@ async def chat_completions(request: Request) -> Response:
         if body is None:
             body = await request.body()
         url = f"{str(external.get('api_url') or '').rstrip('/')}/chat/completions"
-        response = await _forward_chat(request, url, body)
+        response = await _forward_chat(
+            request,
+            url,
+            body,
+            usage_meta={'app': client_label, 'model': model, 'route': 'external', 'target': external_id},
+        )
         if isinstance(response, Response):
             response.headers['X-DFlash-Route'] = 'external'
             response.headers['X-DFlash-External'] = external_id
@@ -944,7 +1063,18 @@ async def chat_completions(request: Request) -> Response:
         )
     url = f"{_console_base(cfg)}/api/servers/{sid}/v1/chat/completions"
     filter_reasoning = disable_reasoning
-    response = await _forward_chat(request, url, body, filter_reasoning=filter_reasoning)
+    response = await _forward_chat(
+        request,
+        url,
+        body,
+        filter_reasoning=filter_reasoning,
+        usage_meta={
+            'app': client_label,
+            'model': model,
+            'route': 'local',
+            'target': sid or str(server.get('label') or ''),
+        },
+    )
     if isinstance(response, Response):
         response.headers['X-DFlash-Route'] = 'local'
         response.headers['X-DFlash-Server-Id'] = sid

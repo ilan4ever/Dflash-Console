@@ -137,6 +137,12 @@ CONSOLE_LOCAL_ONLY_ROUTES = (
     'POST /api/models/import-into-console',
     # config import and export (the libraries list is the file sandbox)
     'GET /api/config/export',
+    # token usage per app and model (reveals which apps ran what)
+    'GET /api/usage',
+    # Claude Code token usage read from this PC's session logs
+    'GET /api/usage/claude-code',
+    # per-app token reports (gateway, harness and Claude Code logs)
+    'GET /api/usage/apps',
     'POST /api/setup/complete',
     'GET /api/presets/export',
     'POST /api/presets/import',
