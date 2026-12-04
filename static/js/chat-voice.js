@@ -150,22 +150,153 @@
 
   function micButton() { return $('chatMicBtn'); }
 
+  // Live dictation, the way OneVoice does it: while you speak, the current
+  // phrase is re-transcribed every PARTIAL_STEP and shown in the box; after
+  // FINALIZE_SILENCE of quiet the phrase is fixed and a new one starts.
+  const TARGET_RATE = 16000;
+  const MIN_PARTIAL = 1.0; // seconds of phrase audio before the first partial
+  const PARTIAL_STEP = 0.8; // seconds between partials
+  const FINALIZE_SILENCE = 0.9; // quiet that ends a phrase
+  const MAX_PHRASE = 20; // seconds: force a phrase end
+  const VOICE_MAX_THRESHOLD = 0.006; // RMS that always counts as voice
+  const SILENCE_FLOOR = 0.0025;
+
+  function toMono16k(chunks, from, to, rate) {
+    const length = to - from;
+    const ratio = rate / TARGET_RATE;
+    const out = new Float32Array(Math.max(0, Math.floor(length / ratio)));
+    // Walk the chunk list once, averaging each group of input samples.
+    let chunkIdx = 0;
+    let chunkStart = 0;
+    const sampleAt = (index) => {
+      while (chunkIdx < chunks.length && index >= chunkStart + chunks[chunkIdx].length) {
+        chunkStart += chunks[chunkIdx].length;
+        chunkIdx += 1;
+      }
+      return chunkIdx < chunks.length ? chunks[chunkIdx][index - chunkStart] : 0;
+    };
+    for (let i = 0; i < out.length; i++) {
+      const a = from + Math.floor(i * ratio);
+      const b = Math.min(to, from + Math.floor((i + 1) * ratio));
+      let sum = 0;
+      for (let j = a; j < b; j++) sum += sampleAt(j);
+      out[i] = b > a ? sum / (b - a) : 0;
+    }
+    return out;
+  }
+
+  const hasWords = (text) => /[\p{L}\p{N}]/u.test(text);
+
+  async function transcribeRange(rec, from, to) {
+    const encode = window.DFlashSpeakLive?.encodeWav;
+    if (!encode || to - from <= 0) return '';
+    const form = new FormData();
+    form.append('file', encode(toMono16k(rec.chunks, from, to, rec.rate), TARGET_RATE), 'mic.wav');
+    form.append('model', 'whisper-1');
+    form.append('response_format', 'json');
+    const data = await getJson(`/api/runtimes/${sttRuntime}/v1/audio/transcriptions`, { method: 'POST', body: form });
+    const raw = String(data?.text || '').trim();
+    return hasWords(raw) ? raw : '';
+  }
+
+  function render(rec) {
+    const input = $('chatInput');
+    if (!input) return;
+    const parts = [rec.base.trimEnd(), rec.committed, rec.partial].filter(Boolean);
+    input.value = parts.join(' ');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.scrollTop = input.scrollHeight;
+  }
+
+  function commit(rec, text) {
+    if (text) rec.committed = [rec.committed, text].filter(Boolean).join(' ');
+    rec.partial = '';
+    render(rec);
+  }
+
+  async function tick(rec) {
+    if (rec !== recording || rec.inflight || !rec.ready) return;
+    const now = performance.now() / 1000;
+    const phrase = (rec.total - rec.phraseStart) / rec.rate;
+    const quiet = now - rec.lastVoiceAt;
+    if (!rec.phraseVoiced) {
+      // Nothing said yet: keep only a short lead-in so silence is never sent.
+      if (phrase > 2.5) rec.phraseStart = Math.max(rec.phraseStart, rec.total - Math.floor(1.0 * rec.rate));
+      return;
+    }
+    const end = rec.total;
+    const finalize = quiet >= FINALIZE_SILENCE || phrase >= MAX_PHRASE;
+    if (!finalize && (phrase < MIN_PARTIAL || now - rec.lastPartialAt < PARTIAL_STEP)) return;
+    const from = rec.phraseStart;
+    const phraseId = rec.phraseId;
+    if (finalize) {
+      rec.phraseStart = end;
+      rec.phraseVoiced = false;
+      rec.phraseId += 1;
+    }
+    rec.inflight = true;
+    rec.lastPartialAt = now;
+    try {
+      const text = await transcribeRange(rec, from, end);
+      if (finalize) commit(rec, text);
+      else if (phraseId === rec.phraseId && rec === recording) {
+        rec.partial = text;
+        render(rec);
+      }
+    } catch (err) {
+      setStatus(`Dictation: ${err.message || err}`);
+    } finally {
+      rec.inflight = false;
+    }
+  }
+
   async function startRecording() {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
     const context = new (window.AudioContext || window.webkitAudioContext)();
-    // Created after awaits (download, model load), so the browser may start it
-    // suspended: it would then record nothing.
+    // Created after awaits, so the browser may start it suspended: it would then
+    // record nothing.
     if (context.state === 'suspended') await context.resume();
     const source = context.createMediaStreamSource(stream);
     const processor = context.createScriptProcessor(4096, 1, 1);
-    const chunks = [];
-    processor.onaudioprocess = (event) => chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+    const rec = {
+      stream, context, processor,
+      rate: context.sampleRate || 48000,
+      chunks: [], total: 0,
+      phraseStart: 0, phraseVoiced: false, phraseId: 0,
+      lastVoiceAt: 0, lastPartialAt: 0, noiseFloor: SILENCE_FLOOR,
+      base: $('chatInput')?.value || '', committed: '', partial: '',
+      inflight: false, ready: !sttReady, timer: 0,
+    };
+    processor.onaudioprocess = (event) => {
+      const data = new Float32Array(event.inputBuffer.getChannelData(0));
+      rec.chunks.push(data);
+      rec.total += data.length;
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+      const rms = Math.sqrt(sum / data.length);
+      const threshold = Math.min(VOICE_MAX_THRESHOLD, Math.max(rec.noiseFloor * 3, SILENCE_FLOOR * 2));
+      if (rms >= threshold) {
+        if (!rec.phraseVoiced) rec.phraseVoiced = true;
+        rec.lastVoiceAt = performance.now() / 1000;
+      } else {
+        rec.noiseFloor = Math.max(SILENCE_FLOOR, rec.noiseFloor * 0.95 + rms * 0.05);
+      }
+    };
     source.connect(processor);
     processor.connect(context.destination);
-    recording = { stream, context, processor, chunks };
+    recording = rec;
+    if (sttReady) {
+      setStatus('Listening… (getting dictation ready)');
+      sttReady.then(() => { rec.ready = true; if (recording === rec) setStatus('Listening… press the mic to stop.'); })
+        .catch((err) => { setStatus(`Speech to text: ${err.message || err}`); void stopRecording(); });
+    } else {
+      setStatus('Listening… press the mic to stop.');
+    }
+    rec.timer = setInterval(() => void tick(rec), 150);
     micButton()?.classList.add('is-recording');
-    micButton()?.setAttribute('aria-label', 'Stop and transcribe');
-    setStatus('Listening… press the mic again when you finish.');
+    micButton()?.setAttribute('aria-label', 'Stop dictation');
   }
 
   async function stopRecording() {
@@ -175,39 +306,26 @@
     btn?.classList.remove('is-recording');
     btn?.setAttribute('aria-label', 'Speak instead of typing');
     if (!rec) return;
-    const rate = rec.context.sampleRate || 16000;
+    clearInterval(rec.timer);
     try { rec.processor.disconnect(); } catch (_err) { /* already closed */ }
     try { rec.context.close(); } catch (_err) { /* already closed */ }
     rec.stream.getTracks().forEach((t) => t.stop());
-    const total = rec.chunks.reduce((n, c) => n + c.length, 0);
-    if (!total) { setStatus('No audio was recorded.'); return; }
-    const samples = new Float32Array(total);
-    let at = 0;
-    for (const c of rec.chunks) { samples.set(c, at); at += c.length; }
-    const encode = window.DFlashSpeakLive?.encodeWav;
-    if (!encode) { setStatus('Recording failed: the audio encoder is missing.'); return; }
-    const form = new FormData();
-    form.append('file', encode(samples, rate), 'mic.wav');
-    form.append('model', 'whisper-1');
-    form.append('response_format', 'json');
     btn?.classList.add('is-busy');
     try {
-      if (sttReady) {
+      if (!rec.ready && sttReady) {
         setStatus('Getting dictation ready…');
         await sttReady;
       }
-      setStatus('Transcribing…');
-      const data = await getJson(`/api/runtimes/${sttRuntime}/v1/audio/transcriptions`, { method: 'POST', body: form });
-      const raw = String(data?.text || '').trim();
-      // Silence or noise comes back as dots or brackets only: treat it as nothing heard.
-      const text = /[\p{L}\p{N}]/u.test(raw) ? raw : '';
-      const input = $('chatInput');
-      if (text && input) {
-        input.value = input.value ? `${input.value.trimEnd()} ${text}` : text;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        if (!input.disabled) input.focus();
+      while (rec.inflight) await new Promise((r) => setTimeout(r, 50));
+      if (rec.phraseVoiced && rec.total > rec.phraseStart) {
+        setStatus('Finishing…');
+        commit(rec, await transcribeRange(rec, rec.phraseStart, rec.total));
+      } else {
+        commit(rec, '');
       }
-      setStatus(text ? '' : 'No speech was heard.');
+      setStatus(rec.committed ? '' : 'No speech was heard.');
+      const input = $('chatInput');
+      if (input && !input.disabled) input.focus();
     } finally {
       btn?.classList.remove('is-busy');
     }
