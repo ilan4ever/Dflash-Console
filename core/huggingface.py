@@ -2323,7 +2323,7 @@ def _finalize_search_models(
     annotate_hf_models_fit(models, cfg=config, category=cat_key)
     from core.hf_catalog_recommend import apply_catalog_recommendations
 
-    return apply_catalog_recommendations(models)
+    return apply_catalog_recommendations(models, query=needle)
 
 
 def _search_models_by_repo_id(
@@ -2597,14 +2597,17 @@ def search_models(
     if needle:
         from core.hf_catalog_index import _rank_rows
 
+        # Keep the name ranking: re-sorting by downloads put "Qwen3-4B" above
+        # "Qwen4-35B" for the query "Qwen 4".
         models = _rank_rows(needle, models)
-    models.sort(
-        key=lambda row: (
-            0 if 'dflash' in str(row.get('id') or '').lower() else 1,
-            0 if str(row.get('pipeline_tag') or '') == 'text-generation' else 1,
-            -int(row.get('downloads') or 0),
-        ),
-    )
+    else:
+        models.sort(
+            key=lambda row: (
+                0 if 'dflash' in str(row.get('id') or '').lower() else 1,
+                0 if str(row.get('pipeline_tag') or '') == 'text-generation' else 1,
+                -int(row.get('downloads') or 0),
+            ),
+        )
     models = _finalize_search_models(
         models,
         needle=needle,

@@ -812,7 +812,17 @@
       delete model.catalog_recommended_reason;
     });
     if (!list.length) return list;
-    const ranked = list.slice().sort((a, b) => {
+    // With a search typed, recommend only models whose name matches it
+    // ("Qwen 4" -> qwen4...), so popular near-misses like Qwen3-4B are not
+    // pinned above the models that were asked for.
+    const fold = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const query = fold(searchInput()?.value);
+    let pool = list;
+    if (query) {
+      const close = list.filter((model) => fold(String(model?.id || '').split('/').pop()).includes(query));
+      if (close.length) pool = close;
+    }
+    const ranked = pool.slice().sort((a, b) => {
       const delta = catalogRecommendationScore(b) - catalogRecommendationScore(a);
       if (delta) return delta;
       return (Number(b?.downloads) || 0) - (Number(a?.downloads) || 0);
