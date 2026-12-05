@@ -1432,7 +1432,7 @@
     return badges.join('');
   }
 
-  const FIT_CACHE_VERSION = 'v7';
+  const FIT_CACHE_VERSION = 'v8'; // v8: search order and recommendations follow the query
 
   function searchCacheKey(query, sort, category) {
     const installed = installedOnly() ? '1' : '0';
@@ -1462,6 +1462,7 @@
         detailById: {},
       };
       const entries = Object.entries(stored)
+        .filter(([storedKey]) => storedKey.startsWith(`${FIT_CACHE_VERSION}|`))
         .sort(([, a], [, b]) => Number(b?.fetchedAt || 0) - Number(a?.fetchedAt || 0))
         .slice(0, 12);
       localStorage.setItem(SEARCH_CACHE_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
