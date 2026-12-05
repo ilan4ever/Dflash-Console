@@ -648,11 +648,33 @@
     }
   }
 
-  function applyServersData(serversData) {
-    allServers = (serversData.servers || []).filter((s) => s.enabled !== false);
-    if (!allServers.length) {
-      allServers = (serversData.all_servers || []).filter((s) => s.enabled !== false);
+  // Live engine status arrives from several requests that can finish out of
+  // order. Each one takes a ticket when it starts; an older answer never
+  // overwrites a newer one (that made Chat flip Loaded / Not loaded).
+  let serversTicket = 0;
+  let serversAppliedTicket = 0;
+  let haveLiveServers = false;
+
+  function takeServersTicket() {
+    serversTicket += 1;
+    return serversTicket;
+  }
+
+  function applyServersData(serversData, { ticket = 0, profilesOnly = false } = {}) {
+    if (!profilesOnly) {
+      if (ticket && ticket < serversAppliedTicket) return false;
+      if (ticket) serversAppliedTicket = ticket;
     }
+    let nextServers = (serversData.servers || []).filter((s) => s.enabled !== false);
+    if (!nextServers.length) {
+      nextServers = (serversData.all_servers || []).filter((s) => s.enabled !== false);
+    }
+    if (profilesOnly && haveLiveServers) {
+      // Profiles carry no load status: keep what the last live answer said.
+      nextServers = nextServers.map((s) => (serverById.has(s.id) ? { ...s, ...serverById.get(s.id) } : s));
+    }
+    if (!profilesOnly) haveLiveServers = true;
+    allServers = nextServers;
     serverById = new Map(allServers.map((s) => [s.id, s]));
     if (typeof serversData?.pipeline_standby === 'boolean') {
       pipelineStandby = serversData.pipeline_standby;
@@ -660,6 +682,7 @@
       pipelineStandby = !allServers.some((s) => s.engine_on === true);
     }
     renderStandbyBanner();
+    return true;
   }
 
   function renderStandbyBanner() {
@@ -703,7 +726,7 @@
         api(modelsPath, { timeoutMs: loadEngine === 'vllm' || loadEngine === 'transformers' ? 60000 : 15000 }),
       ]);
       if (gen !== catalogRefreshGen) return;
-      applyServersData(profilesData);
+      applyServersData(profilesData, { profilesOnly: true });
       catalogModels = (quickModelsData.models || [])
         .filter((m) => (m.path || m.server_id || m.id) && isChatModel(m) && !isAcceleratorOnlyModel(m));
       catalogModels = appendLoadedChatModels(catalogModels);
@@ -729,12 +752,13 @@
     }
 
     try {
+      const serversTicketNow = takeServersTicket();
       const [serversData, modelsData] = await Promise.all([
         api('/api/servers?include_external=0', { timeoutMs: 15000 }),
         api('/api/models', { timeoutMs: 30000 }),
       ]);
       if (gen !== catalogRefreshGen) return;
-      applyServersData(serversData);
+      applyServersData(serversData, { ticket: serversTicketNow });
       const nextModels = (modelsData.models || [])
         .filter((m) => (m.path || m.server_id || m.id) && isChatModel(m) && !isAcceleratorOnlyModel(m));
       const mergedModels = appendLoadedChatModels(nextModels);
@@ -760,11 +784,12 @@
 
   async function refreshStatus({ fresh = false } = {}) {
     try {
+      const ticket = takeServersTicket();
       const serversData = await api(
         `/api/servers?include_external=0${fresh ? '&fresh=1' : ''}`,
         { timeoutMs: fresh ? 30000 : 15000 },
       );
-      applyServersData(serversData);
+      if (!applyServersData(serversData, { ticket })) return;
       catalogModels = appendLoadedChatModels(catalogModels);
       renderEnginePicker();
       renderCheckpointPicker();

@@ -1261,13 +1261,22 @@ def build_server_status(
         loaded_models, loading_models, router_ready, api_load_progress, fetch_ok = probe_runtime_state(api_url)
     else:
         loaded_models, loading_models, router_ready, api_load_progress = [], [], False, None
+    if live_probe and running and api_url and not fetch_ok:
+        # /models did not answer in time (engine busy, just adopted after a
+        # Console restart, another app loading). Keep the last answer we had
+        # instead of guessing: guessing "configured model is loaded" made Chat
+        # flip between Loaded and Not loaded.
+        previous = _SERVER_STATUS_CACHE.get(server_id) or {}
+        loaded_models = [
+            str(item) for item in (previous.get('loaded_models') or []) if str(item or '').strip()
+        ]
     loaded_models = _normalize_loaded_model_ids(
         loaded_models,
         configured_model_id=configured_model_id,
         # A router can advertise configured model aliases while its weights
         # are explicitly unloaded. Never turn that advertisement into a
-        # false "loaded" state. A successful /models reply already told us.
-        allow_fallback=running and not router_ready and not fetch_ok,
+        # false "loaded" state, and never invent one when /models is silent.
+        allow_fallback=False,
     )
     log_lines = read_log_tail(server_id) if (live_probe and server_id) else []
     from core.load_progress import boot_failure_message
