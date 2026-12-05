@@ -13645,3 +13645,266 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
   border-radius: 50%;
   animation: df-voice-spin 0.8s linear infinite;
 }
+
+/* ---- Rich quant dropdown (catalog): badge, quality, disk + GPU size ---- */
+.df-shell .df-select-wrap.df-select-rich {
+  min-width: 300px;
+}
+
+.df-shell .df-catalog-file-row .df-select-rich .df-select-trigger,
+.df-shell .df-select-rich .df-select-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(127, 200, 160, 0.28);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.01)),
+    #121820;
+  background-image: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 14px rgba(0, 0, 0, 0.25);
+  color: #e6edf3;
+  font-family: inherit;
+  font-size: 13px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.df-shell .df-select-rich .df-select-trigger:hover {
+  border-color: rgba(127, 200, 160, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 3px rgba(127, 200, 160, 0.08), 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+.df-shell .df-select-rich .df-select-trigger[aria-expanded="true"] {
+  border-color: rgba(127, 200, 160, 0.75);
+  box-shadow: 0 0 0 3px rgba(127, 200, 160, 0.14), 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+
+.df-shell .df-select-rich .df-rich-caret {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-left: 2px;
+  border-right: 2px solid #9aa5b1;
+  border-bottom: 2px solid #9aa5b1;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.18s ease;
+}
+
+.df-shell .df-select-rich .df-select-trigger[aria-expanded="true"] .df-rich-caret {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+/* Shared row parts (trigger + options). */
+.df-shell .df-rich-badge {
+  flex: 0 0 auto;
+  min-width: 46px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-align: center;
+  text-transform: uppercase;
+  color: #cfe9dc;
+  background: rgba(127, 200, 160, 0.14);
+  border: 1px solid rgba(127, 200, 160, 0.3);
+}
+
+.df-shell .df-rich-badge[data-tier="low"] { color: #f3b4a4; background: rgba(232, 120, 96, 0.12); border-color: rgba(232, 120, 96, 0.32); }
+.df-shell .df-rich-badge[data-tier="fair"] { color: #e8cf96; background: rgba(217, 180, 106, 0.12); border-color: rgba(217, 180, 106, 0.32); }
+.df-shell .df-rich-badge[data-tier="good"] { color: #a7e3c4; background: rgba(127, 200, 160, 0.15); border-color: rgba(127, 200, 160, 0.38); }
+.df-shell .df-rich-badge[data-tier="high"] { color: #b8dcff; background: rgba(140, 196, 255, 0.13); border-color: rgba(140, 196, 255, 0.34); }
+.df-shell .df-rich-badge[data-tier="max"] { color: #d6c4ff; background: rgba(176, 148, 255, 0.13); border-color: rgba(176, 148, 255, 0.34); }
+.df-shell .df-rich-badge[data-tier="aux"] { color: #9aa5b1; background: rgba(154, 165, 177, 0.08); border-color: rgba(154, 165, 177, 0.22); text-transform: none; }
+
+.df-shell .df-rich-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.df-shell .df-rich-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e6edf3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.df-shell .df-rich-chip {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-family: system-ui, sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #1a1407;
+  background: linear-gradient(135deg, #f0d48a, #d9b46a);
+  box-shadow: 0 0 10px rgba(217, 180, 106, 0.35);
+}
+
+.df-shell .df-rich-sub {
+  font-size: 11px;
+  color: #9aa5b1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.df-shell .df-rich-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.df-shell .df-rich-meta-main {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #9fd4c6;
+  white-space: nowrap;
+}
+
+.df-shell .df-rich-meta-sub {
+  font-size: 10.5px;
+  color: #8cc4ff;
+  white-space: nowrap;
+}
+
+/* The open menu. */
+.df-shell .df-select-menu.df-select-menu-rich {
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(127, 200, 160, 0.22);
+  background: rgba(16, 20, 27, 0.97);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+}
+
+.df-shell .df-select-menu-rich .df-select-group + .df-select-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #2a313c;
+}
+
+.df-shell .df-select-menu-rich .df-select-group-label {
+  padding: 6px 10px 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #d9b46a;
+}
+
+.df-shell .df-catalog-file-row .df-select-menu-rich .df-select-option,
+.df-shell .df-select-menu-rich .df-select-option.df-select-option-rich {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  margin: 1px 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+
+.df-shell .df-select-menu-rich .df-select-option-rich:hover,
+.df-shell .df-select-menu-rich .df-select-option-rich:focus-visible {
+  background: rgba(127, 200, 160, 0.08);
+  border-color: rgba(127, 200, 160, 0.22);
+  outline: none;
+}
+
+.df-shell .df-select-menu-rich .df-select-option-rich.active {
+  background: linear-gradient(90deg, rgba(127, 200, 160, 0.16), rgba(127, 200, 160, 0.05));
+  border-color: rgba(127, 200, 160, 0.45);
+  box-shadow: inset 3px 0 0 #7fc8a0;
+}
+
+/* Line under the dropdown. */
+.df-shell .df-catalog-quant-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 10px 0 8px;
+  padding: 8px 12px;
+  max-width: min(100%, 820px);
+  border-radius: 10px;
+  border: 1px solid #2a313c;
+  background: rgba(22, 27, 34, 0.7);
+  font-size: 12.5px;
+  color: #e6edf3;
+}
+
+.df-shell .df-quant-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #a7e3c4;
+  background: rgba(127, 200, 160, 0.14);
+  border: 1px solid rgba(127, 200, 160, 0.35);
+}
+
+.df-shell .df-quant-pill[data-tier="low"] { color: #f3b4a4; background: rgba(232, 120, 96, 0.12); border-color: rgba(232, 120, 96, 0.32); }
+.df-shell .df-quant-pill[data-tier="fair"] { color: #e8cf96; background: rgba(217, 180, 106, 0.12); border-color: rgba(217, 180, 106, 0.32); }
+.df-shell .df-quant-pill[data-tier="high"] { color: #b8dcff; background: rgba(140, 196, 255, 0.13); border-color: rgba(140, 196, 255, 0.34); }
+.df-shell .df-quant-pill[data-tier="max"] { color: #d6c4ff; background: rgba(176, 148, 255, 0.13); border-color: rgba(176, 148, 255, 0.34); }
+.df-shell .df-quant-pill[data-tier="aux"] { color: #9aa5b1; background: rgba(154, 165, 177, 0.08); border-color: rgba(154, 165, 177, 0.22); font-family: inherit; font-weight: 600; }
+
+.df-shell .df-quant-fact {
+  color: #e6edf3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.df-shell .df-quant-fact.muted {
+  color: #9aa5b1;
+}
+
+.df-shell .df-quant-key {
+  margin-right: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9aa5b1;
+}
+
+.df-shell .df-quant-fit {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.df-shell .df-quant-fit[data-fit="ok"] { color: #7fc8a0; background: rgba(127, 200, 160, 0.1); }
+.df-shell .df-quant-fit[data-fit="warn"] { color: #d9b46a; background: rgba(217, 180, 106, 0.1); }
+.df-shell .df-quant-fit[data-fit="bad"] { color: #f3a08c; background: rgba(232, 120, 96, 0.1); }

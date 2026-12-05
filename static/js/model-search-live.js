@@ -499,6 +499,7 @@
       const kindRank = (row) => (row.kind === 'quant' ? 0 : 1);
       return auxRank(a) - auxRank(b)
         || kindRank(a) - kindRank(b)
+        || (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0)
         || String(a.label).localeCompare(String(b.label))
         || String(a.filename).localeCompare(String(b.filename));
     });
@@ -551,6 +552,96 @@
       return `${label} [${size} total]`;
     }
     return `${label} [${size}]`;
+  }
+
+  /** Quant name, bit width and a plain quality word for one download option. */
+  function catalogQuantInfo(opt) {
+    const raw = String(opt?.filename || '')
+      .replace(/^.*[\\/]/, '')
+      .replace(/-\d{5}-of-\d{5}(?=\.)/i, '')
+      .replace(/\.(?:gguf|safetensors|bin)$/i, '');
+    const QUANT = '((?:UD-)?(?:I?Q\\d(?:_[A-Z0-9]+)*|BF16|F16|FP16|F32|FP8|MXFP4(?:_MOE)?))';
+    const match = raw.match(new RegExp(`(?:^|[-_.])${QUANT}$`, 'i'))
+      || raw.match(new RegExp(`(?:^|[-_.])${QUANT}(?=[-_.]|$)`, 'i'));
+    if (!match) return null;
+    const name = match[1].toUpperCase();
+    let bits = 0;
+    const q = name.match(/I?Q(\d)/);
+    if (q) bits = Number(q[1]);
+    else if (/F32/.test(name)) bits = 32;
+    else if (/BF16|F16|FP16/.test(name)) bits = 16;
+    else if (/FP8/.test(name)) bits = 8;
+    else if (/MXFP4/.test(name)) bits = 4;
+    let quality = '';
+    let tier = 'low';
+    if (bits >= 16) { quality = 'Original quality'; tier = 'max'; }
+    else if (bits >= 8) { quality = 'Near original'; tier = 'max'; }
+    else if (bits >= 6) { quality = 'Excellent quality'; tier = 'high'; }
+    else if (bits === 5) { quality = 'Very good quality'; tier = 'high'; }
+    else if (bits === 4) { quality = 'Good quality'; tier = 'good'; }
+    else if (bits === 3) { quality = 'Fair quality'; tier = 'fair'; }
+    else if (bits > 0) { quality = 'Low quality'; tier = 'low'; }
+    return { name, bits, quality, tier, badge: bits ? `${bits}-bit` : name };
+  }
+
+  // Weights plus ~8K tokens of KV cache and llama.cpp compute buffers.
+  const CATALOG_GPU_EXTRA_GB = 1.0;
+
+  /** Rough VRAM need for a GGUF option, and which GPUs it fits. */
+  function catalogGpuEstimate(model, opt) {
+    const bytes = Number(opt?.size_bytes) || 0;
+    const sizeGb = bytes > 0 ? bytes / (1024 ** 3) : (Number(opt?.size_gb) || 0);
+    if (!sizeGb) return null;
+    const gb = Math.round((sizeGb + CATALOG_GPU_EXTRA_GB) * 10) / 10;
+    const single = Number(model?.fits_budget_gb) || 0;
+    const multi = Number(model?.fits_budget_multi_gpu_gb) || 0;
+    const count = Number(model?.gpu_count) || 0;
+    let fit = '';
+    let fitTier = '';
+    if (single && gb <= single) {
+      fit = count > 1 ? 'fits on one GPU' : 'fits your GPU';
+      fitTier = 'ok';
+    } else if (count > 1 && multi && gb <= multi) {
+      fit = `needs ${count} GPUs`;
+      fitTier = 'warn';
+    } else if (single || multi) {
+      fit = 'too big for your GPUs';
+      fitTier = 'bad';
+    }
+    return { gb, label: `~${gb.toFixed(1)} GB`, fit, fitTier };
+  }
+
+  function catalogIsQuantList(options) {
+    return Array.isArray(options) && options.some((opt) => opt.kind === 'quant' && catalogQuantInfo(opt));
+  }
+
+  /** Line under the quant dropdown: name, bits, quality, disk and GPU size. */
+  function catalogQuantSummaryHtml(model, opt) {
+    if (!opt) return '';
+    const info = catalogQuantInfo(opt);
+    const disk = formatCatalogFileSize(opt);
+    const gpu = catalogGpuEstimate(model, opt);
+    const aux = isAuxiliaryCatalogFilename(opt.filename);
+    const parts = [];
+    if (aux) {
+      parts.push('<span class="df-quant-pill" data-tier="aux">Add-on file — not the model itself</span>');
+    } else if (info) {
+      parts.push(`<span class="df-quant-pill" data-tier="${info.tier}">${escapeHtml(info.name)} · ${escapeHtml(info.badge)}</span>`);
+      if (info.quality) parts.push(`<span class="df-quant-fact">${escapeHtml(info.quality)}</span>`);
+    }
+    if (disk) parts.push(`<span class="df-quant-fact"><span class="df-quant-key">Disk</span> ${escapeHtml(disk)}</span>`);
+    if (gpu && !aux) {
+      parts.push(`<span class="df-quant-fact" title="Weights + about 8K tokens of context. Longer context needs more."><span class="df-quant-key">GPU</span> ${escapeHtml(gpu.label)}</span>`);
+      if (gpu.fit) parts.push(`<span class="df-quant-fit" data-fit="${gpu.fitTier}">${escapeHtml(gpu.fit)}</span>`);
+    }
+    if ((opt.shard_count || 0) > 1) parts.push(`<span class="df-quant-fact muted">${opt.shard_count} files, one download</span>`);
+    return parts.join('');
+  }
+
+  function updateQuantSummary(model) {
+    const el = document.getElementById('hfQuantSummary');
+    if (!el) return;
+    el.innerHTML = catalogQuantSummaryHtml(model, selectedDownloadOption(model));
   }
 
   function catalogDownloadHint(model, options) {
@@ -927,7 +1018,8 @@
   function preferredCatalogOption(model) {
     const options = catalogDownloadOptions(model).filter((opt) => !isAuxiliaryCatalogFilename(opt.filename));
     if (!options.length) return null;
-    const ranked = ['q4_k_m', 'q4_k_s', 'q5_k_m', 'q4_0', 'q6_k'];
+    // Smallest 4-bit first: IQ4_XS / Q4_K_S lose almost nothing against Q4_K_M.
+    const ranked = ['iq4_xs', 'q4_k_s', 'q4_k_m', 'iq4_nl', 'q4_0', 'q5_k_m', 'q6_k'];
     for (const token of ranked) {
       const match = options.find((opt) => String(opt.filename || '').toLowerCase().includes(token));
       if (match && formatCatalogFileSize(match)) return match;
@@ -2415,11 +2507,53 @@
       selectedOptionIdx = downloadOptions.findIndex((opt) => !isAuxiliaryCatalogFilename(opt.filename));
     }
     if (selectedOptionIdx < 0) selectedOptionIdx = 0;
-    const fileOptions = downloadOptions.map((opt, idx) => {
+    if (catalogIsQuantList(downloadOptions)) {
+      // Smallest good 4-bit first, even when the server's cached detail predates that rule.
+      const preferred = preferredCatalogOption(model);
+      const preferredIdx = preferred ? downloadOptions.findIndex((opt) => opt.filename === preferred.filename) : -1;
+      if (preferredIdx >= 0) selectedOptionIdx = preferredIdx;
+    }
+    const quantList = catalogIsQuantList(downloadOptions);
+    const optionHtml = (opt, idx) => {
       const name = String(opt.filename || '').trim();
       const label = catalogDownloadOptionLabel(opt);
-      return `<option value="${escapeHtml(name)}" title="${escapeHtml(label)}"${idx === selectedOptionIdx ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-    }).join('');
+      const selected = idx === selectedOptionIdx ? ' selected' : '';
+      if (!quantList) {
+        return `<option value="${escapeHtml(name)}" title="${escapeHtml(label)}"${selected}>${escapeHtml(label)}</option>`;
+      }
+      const info = catalogQuantInfo(opt);
+      const aux = isAuxiliaryCatalogFilename(name);
+      const gpu = aux ? null : catalogGpuEstimate(model, opt);
+      const disk = formatCatalogFileSize(opt);
+      const shortName = String(opt.label || name).replace(/\s*\(\d+ files\)$/, '');
+      const sub = aux
+        ? 'Add-on, not the model'
+        : [info?.quality, (opt.shard_count || 0) > 1 ? `${opt.shard_count} files` : ''].filter(Boolean).join(' · ');
+      const attrs = {
+        'data-df-badge': aux ? 'add-on' : (info?.badge || ''),
+        'data-df-tier': aux ? 'aux' : (info?.tier || ''),
+        'data-df-title': aux ? shortName : (info?.name || shortName),
+        'data-df-sub': sub,
+        'data-df-meta': disk ? `${disk}` : '',
+        'data-df-meta-sub': gpu ? `GPU ${gpu.label}` : '',
+        'data-df-chip': idx === recommendedIdx ? 'Recommended' : '',
+      };
+      const attrHtml = Object.entries(attrs).map(([key, value]) => `${key}="${escapeHtml(value)}"`).join(' ');
+      return `<option value="${escapeHtml(name)}" title="${escapeHtml(label)}" ${attrHtml}${selected}>${escapeHtml(label)}</option>`;
+    };
+    const recommendedIdx = selectedOptionIdx;
+    let fileOptions = '';
+    if (quantList) {
+      const indexed = downloadOptions.map((opt, idx) => ({ opt, idx }));
+      const weights = indexed.filter(({ opt }) => !isAuxiliaryCatalogFilename(opt.filename));
+      const extras = indexed.filter(({ opt }) => isAuxiliaryCatalogFilename(opt.filename));
+      fileOptions = `<optgroup label="Model files">${weights.map(({ opt, idx }) => optionHtml(opt, idx)).join('')}</optgroup>`;
+      if (extras.length) {
+        fileOptions += `<optgroup label="Add-ons (vision, speed-up) — not the model">${extras.map(({ opt, idx }) => optionHtml(opt, idx)).join('')}</optgroup>`;
+      }
+    } else {
+      fileOptions = downloadOptions.map((opt, idx) => optionHtml(opt, idx)).join('');
+    }
     const defaultOpt = downloadOptions[selectedOptionIdx] || downloadOptions[0];
     const initialSize = formatCatalogFileSize(defaultOpt);
     const fieldLabel = catalogDownloadFieldLabel(downloadOptions);
@@ -2430,7 +2564,7 @@
     const filePick = downloadOptions.length
       ? `<div class="df-catalog-file-row">
           <label class="df-catalog-field-label" for="hfFilePick">${escapeHtml(fieldLabel)}</label>
-          <select class="lm-select small df-catalog-file-select" id="hfFilePick">${fileOptions}</select>
+          <select class="lm-select small df-catalog-file-select" id="hfFilePick"${quantList ? ' data-df-rich="1"' : ''}>${fileOptions}</select>
         </div>`
       : (filesPending
         ? `<div class="df-catalog-file-row">
@@ -2438,9 +2572,11 @@
           <select class="lm-select small df-catalog-file-select" id="hfFilePick" disabled><option>Loading files…</option></select>
         </div>`
         : '');
-    const shardedHint = downloadHint
-      ? `<p class="lm-setting-desc df-catalog-download-hint">${escapeHtml(downloadHint)}</p>`
-      : '';
+    const shardedHint = quantList
+      ? `<p class="df-catalog-quant-summary" id="hfQuantSummary">${catalogQuantSummaryHtml(model, defaultOpt)}</p>`
+      : (downloadHint
+        ? `<p class="lm-setting-desc df-catalog-download-hint">${escapeHtml(downloadHint)}</p>`
+        : '');
     const downloadBtnLabel = initialSize ? `↓ Download (${initialSize})` : '↓ Download';
     const downloadBtn = downloadOptions.length
       ? `<button class="lm-btn hf-primary hf-download-btn" type="button" id="hfDownloadBtn" data-action="download" title="Download from Hugging Face">${escapeHtml(downloadBtnLabel)}</button>`
@@ -2551,6 +2687,7 @@
     });
     document.getElementById('hfFilePick')?.addEventListener('change', () => {
       updateSelectedFileSize(model);
+      updateQuantSummary(model);
       const opt = selectedDownloadOption(model);
       const btn = document.getElementById('hfDownloadBtn');
       const size = formatCatalogFileSize(opt);

@@ -112,6 +112,64 @@
 
     let filterInput = null;
 
+    const rich = select.dataset.dfRich === '1';
+    if (rich) {
+      wrap.classList.add('df-select-rich');
+      menu.classList.add('df-select-menu-rich');
+    }
+
+    function richParts(opt) {
+      const data = opt?.dataset || {};
+      return {
+        badge: data.dfBadge || '',
+        tier: data.dfTier || '',
+        title: data.dfTitle || opt?.textContent?.trim() || '',
+        sub: data.dfSub || '',
+        meta: data.dfMeta || '',
+        metaSub: data.dfMetaSub || '',
+        chip: data.dfChip || '',
+      };
+    }
+
+    function fillRich(target, opt, { compact = false } = {}) {
+      const parts = richParts(opt);
+      target.textContent = '';
+      const add = (parent, tag, cls, text) => {
+        const el = document.createElement(tag);
+        el.className = cls;
+        if (text) el.textContent = text;
+        parent.appendChild(el);
+        return el;
+      };
+      if (parts.badge) {
+        const badge = add(target, 'span', 'df-rich-badge', parts.badge);
+        if (parts.tier) badge.dataset.tier = parts.tier;
+      }
+      const main = add(target, 'span', 'df-rich-main');
+      const titleRow = add(main, 'span', 'df-rich-title', parts.title);
+      if (parts.chip) add(titleRow, 'span', 'df-rich-chip', parts.chip);
+      if (parts.sub && !compact) add(main, 'span', 'df-rich-sub', parts.sub);
+      if (parts.meta && !compact) {
+        const meta = add(target, 'span', 'df-rich-meta');
+        add(meta, 'span', 'df-rich-meta-main', parts.meta);
+        if (parts.metaSub && !compact) add(meta, 'span', 'df-rich-meta-sub', parts.metaSub);
+      }
+    }
+
+    function renderTrigger() {
+      const opt = select.options[select.selectedIndex];
+      if (rich && opt) {
+        fillRich(trigger, opt, { compact: true });
+        const caret = document.createElement('span');
+        caret.className = 'df-rich-caret';
+        caret.setAttribute('aria-hidden', 'true');
+        trigger.appendChild(caret);
+      } else {
+        trigger.textContent = selectedLabel();
+      }
+    }
+    wrap.dfRenderTrigger = renderTrigger;
+
     function selectedLabel() {
       const opt = select.options[select.selectedIndex];
       return opt?.textContent?.trim() || 'Select…';
@@ -143,8 +201,8 @@
     function positionOpenMenu() {
       const margin = 8;
       const rect = trigger.getBoundingClientRect();
-      const maxPreferred = searchable
-        ? Math.min(320, window.innerHeight * 0.55)
+      const maxPreferred = searchable || rich
+        ? Math.min(rich ? 420 : 320, window.innerHeight * 0.6)
         : Math.min(280, window.innerHeight * 0.5);
       const spaceBelow = window.innerHeight - rect.bottom - margin;
       const spaceAbove = rect.top - margin;
@@ -152,7 +210,7 @@
       const available = Math.max(120, openBelow ? spaceBelow - 4 : spaceAbove - 4);
       const height = Math.min(maxPreferred, available);
 
-      const widthCap = Math.min(searchable ? 520 : 420, window.innerWidth - margin * 2);
+      const widthCap = Math.min(searchable || rich ? 560 : 420, window.innerWidth - margin * 2);
       let menuWidth = Math.ceil(rect.width);
       if (!searchable) {
         menu.querySelectorAll('.df-select-option').forEach((item) => {
@@ -160,6 +218,7 @@
         });
       }
       if (searchable) menuWidth = Math.max(menuWidth, 420);
+      if (rich) menuWidth = Math.max(menuWidth, 470);
       menuWidth = Math.min(Math.max(menuWidth, Math.ceil(rect.width)), widthCap);
 
       let left = rect.left;
@@ -190,7 +249,12 @@
       btn.type = 'button';
       btn.className = 'df-select-option' + (opt.className ? ` ${opt.className}` : '');
       btn.setAttribute('role', 'option');
-      btn.textContent = opt.textContent;
+      if (rich) {
+        btn.classList.add('df-select-option-rich');
+        fillRich(btn, opt);
+      } else {
+        btn.textContent = opt.textContent;
+      }
       btn.dataset.value = opt.value;
       if (opt.title) btn.title = opt.title;
       if (opt.selected) {
@@ -202,7 +266,7 @@
         select.value = opt.value;
         select.dispatchEvent(new Event('change', { bubbles: true }));
         select.dispatchEvent(new Event('input', { bubbles: true }));
-        trigger.textContent = selectedLabel();
+        renderTrigger();
         menu.querySelectorAll('.df-select-option').forEach((item) => {
           const active = item.dataset.value === opt.value;
           item.classList.toggle('active', active);
@@ -320,7 +384,7 @@
     }
 
     function syncTrigger() {
-      trigger.textContent = selectedLabel();
+      renderTrigger();
       syncDisabled();
       if (select.disabled && menu.classList.contains('open')) closeMenu();
     }
@@ -332,6 +396,10 @@
       requestAnimationFrame(() => {
         positionOpenMenu();
         if (filterInput) filterInput.focus();
+        if (rich) {
+          const active = menu.querySelector('.df-select-option.active');
+          if (active) menu.scrollTop = Math.max(0, active.offsetTop - menu.clientHeight / 2 + active.offsetHeight / 2);
+        }
       });
     }
 
@@ -392,6 +460,10 @@
     trigger.className = `${selectClasses.join(' ')} df-select-trigger`.trim();
     trigger.disabled = select.disabled;
     trigger.classList.toggle('is-disabled', select.disabled);
+    if (typeof wrap.dfRenderTrigger === 'function') {
+      wrap.dfRenderTrigger();
+      return;
+    }
     const opt = select.options[select.selectedIndex];
     trigger.textContent = opt?.textContent?.trim() || 'Select…';
   }

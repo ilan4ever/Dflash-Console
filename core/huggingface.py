@@ -892,14 +892,19 @@ def _siblings_for_download_list(
 
 
 def _quant_rank(filename: str) -> int:
-    """Lower rank = better default download. Prefer Q4_K_M, then nearby Q4/Q5 quants."""
+    """Lower rank = better default download.
+
+    Ilan wants the smallest file that keeps the quality: IQ4_XS and Q4_K_S are
+    within about 1% of Q4_K_M and several GB smaller, so they lead.
+    """
     lower = str(filename or '').lower()
     if 'imatrix' in lower or lower.endswith('.part'):
         return 10_000
     ranked: list[tuple[str, int]] = [
-        ('q4_k_m', 0),
+        ('iq4_xs', 0),
         ('q4_k_s', 1),
-        ('q4_0', 2),
+        ('q4_k_m', 2),
+        ('q4_0', 3),
         ('q5_k_m', 3),
         ('q5_k_s', 4),
         ('q3_k_m', 5),
@@ -911,7 +916,6 @@ def _quant_rank(filename: str) -> int:
         ('q2_k', 20),
         ('q2_k_s', 21),
         ('iq4_nl', 40),
-        ('iq4_xs', 41),
         ('iq3_xxs', 50),
         ('iq3_s', 51),
         ('iq2_xxs', 60),

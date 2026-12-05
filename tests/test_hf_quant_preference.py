@@ -11,8 +11,15 @@ from core.huggingface import (
 
 def test_quant_rank_prefers_q4_k_m():
     assert _quant_rank('model-Q4_K_M.gguf') < _quant_rank('model-IQ2_XXS.gguf')
-    assert _quant_rank('model-Q4_K_M.gguf') < _quant_rank('model-Q4_K_S.gguf')
     assert _quant_rank('model-F16.gguf') > _quant_rank('model-Q4_K_M.gguf')
+
+
+def test_quant_rank_prefers_the_smallest_good_4bit():
+    # Smaller files at nearly the same quality lead (Ilan's rule).
+    assert _quant_rank('model-IQ4_XS.gguf') < _quant_rank('model-Q4_K_S.gguf')
+    assert _quant_rank('model-Q4_K_S.gguf') < _quant_rank('model-Q4_K_M.gguf')
+    assert _quant_rank('model-UD-IQ4_XS.gguf') < _quant_rank('model-UD-Q4_K_M.gguf')
+    assert _quant_rank('model-Q4_K_M.gguf') < _quant_rank('model-Q3_K_M.gguf')
 
 
 def test_preferred_gguf_file_picks_q4_k_m():
