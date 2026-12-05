@@ -406,10 +406,13 @@
   const CATALOG_SHARD_RE = /^(?<prefix>.+?)-(?<part>\d{5})-of-(?<total>\d{5})\.(?:gguf|safetensors|bin)$/i;
 
   function isAuxiliaryCatalogFilename(filename) {
-    const lower = String(filename || '').trim().toLowerCase();
-    if (!lower) return false;
+    const full = String(filename || '').trim().toLowerCase().replace(/\\/g, '/');
+    if (!full) return false;
+    // Repos keep sidecars in folders too (MTP/mtp-*.gguf): judge the base name.
+    const lower = full.split('/').pop();
+    if (/(?:^|\/)(?:mmproj|mtp|draft)\//.test(full)) return true;
     if (lower.includes('imatrix')) return true;
-    if (lower.startsWith('mmproj') || lower.includes('.mmproj') || lower.includes('/mmproj/')) return true;
+    if (lower.startsWith('mmproj') || lower.includes('.mmproj')) return true;
     if (lower.startsWith('mtp-')) return true;
     if (lower.endsWith('.part')) return true;
     if (/(?:^|[._-])draft(?:[._-]|\.gguf$)/.test(lower)) return true;
@@ -2405,7 +2408,8 @@
     const filesPending = !downloadOptions.length && (model.detail_pending || model.detail_partial);
     const defaultFn = String(model.default_download || '').trim();
     let selectedOptionIdx = downloadOptions.findIndex(
-      (opt) => opt.filename === defaultFn && !isAuxiliaryCatalogFilename(opt.filename),
+      (opt) => (opt.filename === defaultFn || (Array.isArray(opt.files) && opt.files.includes(defaultFn)))
+        && !isAuxiliaryCatalogFilename(opt.filename),
     );
     if (selectedOptionIdx < 0) {
       selectedOptionIdx = downloadOptions.findIndex((opt) => !isAuxiliaryCatalogFilename(opt.filename));

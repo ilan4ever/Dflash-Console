@@ -1129,12 +1129,37 @@ def build_download_options(files: list[dict[str, Any]] | None) -> list[dict[str,
             incomplete=False,
         )
 
+    from core.hf_local_match import is_auxiliary_gguf_filename
+
+    # Model weights first (smallest to largest), then sidecars such as
+    # mmproj / MTP heads, so the first option is never a helper file.
     options.sort(key=lambda row: (
         0 if row.get('kind') == 'quant' else 1,
+        1 if is_auxiliary_gguf_filename(str(row.get('filename') or '')) else 0,
+        int(row.get('size_bytes') or 0),
         str(row.get('label') or '').lower(),
         str(row.get('filename') or '').lower(),
     ))
     return options
+
+
+def default_download_option(
+    options: list[dict[str, Any]] | None,
+    preferred_filename: str = '',
+) -> dict[str, Any] | None:
+    """The download option holding the preferred quant (any of its shards)."""
+    from core.hf_local_match import is_auxiliary_gguf_filename
+
+    rows = [row for row in options or [] if isinstance(row, dict)]
+    wanted = str(preferred_filename or '').strip()
+    if wanted:
+        for row in rows:
+            if wanted == row.get('filename') or wanted in (row.get('files') or []):
+                return row
+    return next(
+        (row for row in rows if not is_auxiliary_gguf_filename(str(row.get('filename') or ''))),
+        rows[0] if rows else None,
+    )
 
 
 def _preferred_gguf_size(siblings: list[Any] | None) -> tuple[float | None, str]:
@@ -2982,7 +3007,9 @@ def get_model_detail(
     enriched_raw = dict(raw)
     enriched_raw['siblings'] = siblings
     summary = _summary_from_model(enriched_raw)
-    default_option = download_options[0] if download_options else None
+    default_option = default_download_option(
+        download_options, str(preferred.get('filename') or '') if preferred else '',
+    )
     snapshot_gb = None
     if not use_gguf_only and not gguf_files:
         from core.hf_model_fit import bytes_to_size_gb
@@ -3041,7 +3068,10 @@ def get_model_detail(
         'gguf_files': gguf_files,
         'download_files': files,
         'download_options': download_options,
-        'default_download': preferred.get('filename') if preferred else '',
+        'default_download': (
+            str(default_option.get('filename') or '') if default_option
+            else (preferred.get('filename') if preferred else '')
+        ),
         'accelerator_only': _is_accelerator_only_repo(
             siblings,
             repo_id=repo,
