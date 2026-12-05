@@ -223,8 +223,27 @@ def _start_listener_watchdog() -> None:
     threading.Thread(target=watch, daemon=True, name='console-listener-watchdog').start()
 
 
+def _warm_usage_reports() -> None:
+    """Read the token-usage logs once after start, so Token usage opens fast."""
+    # Wait out the start-up rush (model scans, the UI's first requests), then
+    # read only the default 7-day range: all history is seconds of CPU.
+    time.sleep(120)
+    try:
+        from core.app_usage import build_all
+
+        build_all(days=7)
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    try:
+        from core import stall_watch
+
+        stall_watch.start()
+    except Exception:
+        pass
     try:
         from core.support_journal import ensure_support_meta, journal_event
 
@@ -265,6 +284,11 @@ async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
         target=_start_gateway_server,
         daemon=True,
         name='console-gateway-init',
+    ).start()
+    threading.Thread(
+        target=_warm_usage_reports,
+        daemon=True,
+        name='usage-report-warmup',
     ).start()
     _start_parent_watchdog()
     _start_listener_watchdog()
@@ -480,7 +504,10 @@ async def log_console_api_requests(request: Request, call_next):
             and '/v1/' not in path and not path.endswith(('/embed/batch', '/cancel-inference')):
         global _LAST_ENGINE_MUTATION_AT
         _LAST_ENGINE_MUTATION_AT = time.time()
+    from core import stall_watch
+
     start = time.perf_counter()
+    stall_token = stall_watch.begin(request.method, path)
     remote = request.client.host if request.client else ''
     client_label = resolve_client_label(request)
     query = request.url.query
@@ -494,6 +521,7 @@ async def log_console_api_requests(request: Request, call_next):
         error = str(exc)
         raise
     finally:
+        stall_watch.end(stall_token)
         record_api_call(
             method=request.method,
             path=path,
@@ -1221,6 +1249,52 @@ async def api_shutdown() -> dict[str, Any]:
 
     threading.Thread(target=_shutdown_worker, name='console-shutdown', daemon=True).start()
     return {'success': True, 'app': 'DFlash Console', 'message': 'shutting down'}
+
+
+@app.get('/api/usage')
+def usage_summary(by: str = 'app', days: float = 0, raw: bool = False) -> dict[str, Any]:
+    """Token usage of gateway chat requests, summed from ``logs/usage.jsonl``.
+
+    ``by`` is a comma list of ``app``, ``model``, ``route``, ``day`` and
+    ``target``.  ``days`` limits the window (0 = everything kept).  ``raw``
+    adds the matching rows, newest last (at most 500).
+    """
+    import time as _time
+
+    from core.usage_log import GROUP_KEYS, iter_usage_rows, summarize_usage
+
+    keys = [part.strip() for part in str(by or '').split(',') if part.strip() in GROUP_KEYS]
+    since = _time.time() - float(days) * 86400.0 if days and days > 0 else None
+    rows = list(iter_usage_rows(since=since))
+    result = summarize_usage(rows, by=keys or ['app'])
+    result['days'] = days
+    if raw:
+        result['rows'] = rows[-500:]
+    return result
+
+
+@app.get('/api/usage/apps')
+def usage_apps(days: float = 7) -> dict[str, Any]:
+    """One token report per app: gateway clients, DeepSeek Harness logs, Claude Code logs."""
+    from core.app_usage import build_all
+
+    return build_all(days=days)
+
+
+@app.get('/api/usage/claude-code')
+def usage_claude_code(by: str = 'day', days: float = 30) -> dict[str, Any]:
+    """Claude Code token usage summed from its local session logs (read-only)."""
+    import time as _time
+
+    from core.claude_code_usage import GROUP_KEYS, default_roots, iter_usage_rows, summarize
+
+    keys = [part.strip() for part in str(by or '').split(',') if part.strip() in GROUP_KEYS]
+    since = _time.time() - float(days) * 86400.0 if days and days > 0 else None
+    roots = default_roots()
+    result = summarize(iter_usage_rows(roots, since=since), by=keys or ['day'])
+    result['days'] = days
+    result['found'] = bool(roots)
+    return result
 
 
 @app.get('/api/gpu-devices')
@@ -3098,11 +3172,32 @@ async def _run_status_build(include_external: bool) -> None:
         )
 
 
+def _with_live_client_badges(payload: Any) -> Any:
+    """Recompute each engine's app labels: the status snapshot can be seconds old."""
+    if not isinstance(payload, dict):
+        return payload
+    from core.client_identity import engine_client_badges
+
+    for server in payload.get('servers') or []:
+        if not isinstance(server, dict) or 'client_badges' not in server:
+            continue
+        badges = engine_client_badges(str(server.get('id') or ''), server.get('loaded_by'))
+        server['client_badges'] = badges
+        for card in server.get('visible_cards') or []:
+            if isinstance(card, dict) and 'client_badges' in card:
+                card['client_badges'] = badges
+    return payload
+
+
 @app.get('/api/servers')
 async def servers_status(
     include_external: bool = Query(default=True),
     fresh: bool = Query(default=False),
 ) -> dict[str, Any]:
+    return _with_live_client_badges(await _servers_status(include_external=include_external, fresh=fresh))
+
+
+async def _servers_status(*, include_external: bool, fresh: bool) -> dict[str, Any]:
     from core.runtime import _cached_status_payload
 
     # The Engines page must not wait on nvidia-smi or a full external GPU scan.
@@ -3422,6 +3517,33 @@ def runtime_voices(runtime_id: str) -> dict[str, Any]:
     list_fn = getattr(adapter, 'list_voices', None)
     voices = list_fn() if callable(list_fn) else []
     return {'success': True, 'runtime_id': runtime_id, 'voices': voices}
+
+
+def _speech_status() -> dict[str, Any]:
+    from core import speech_models
+
+    stt = _require_runtime_adapter(speech_models.STT_RUNTIME)
+    piper = _require_runtime_adapter('piper')
+    return speech_models.status(
+        stt_health=stt.health() if callable(getattr(stt, 'health', None)) else {},
+        voices=piper.list_voices() if callable(getattr(piper, 'list_voices', None)) else [],
+    )
+
+
+@app.get('/api/speech/status')
+def speech_status() -> dict[str, Any]:
+    """Whisper models and Piper voices the Chat page can use, and downloads."""
+    return _speech_status()
+
+
+@app.post('/api/speech/{kind}/download')
+def speech_download(kind: str) -> dict[str, Any]:
+    """Download the recommended Whisper model (``stt``) or Piper voice (``tts``)."""
+    from core import speech_models
+
+    if kind not in speech_models.RECOMMENDED:
+        raise HTTPException(status_code=404, detail='unknown speech model kind')
+    return speech_models.start_download(kind)
 
 
 @app.post('/api/runtimes/{runtime_id}/load')
@@ -4942,6 +5064,34 @@ def cancel_server_inference(server_id: str) -> dict[str, Any]:
     }
 
 
+def _record_engine_route_usage(
+    client_label: str,
+    server_id: str,
+    model: str,
+    payload: Any,
+    *,
+    status: int,
+    started: float,
+    stream: bool,
+    caller: dict[str, str] | None = None,
+) -> None:
+    """Log a chat sent straight to an engine route (OneVoice uses this one)."""
+    from core.usage_log import record_usage, usage_from_completion
+
+    record_usage(
+        app=client_label,
+        model=model or server_id,
+        route='local',
+        target=server_id,
+        source=(caller or {}).get('project', ''),
+        process=(caller or {}).get('process', ''),
+        usage=usage_from_completion(payload if isinstance(payload, dict) else None),
+        status=status,
+        duration_ms=(time.monotonic() - started) * 1000.0,
+        stream=stream,
+    )
+
+
 @app.post('/api/servers/{server_id}/v1/chat/completions')
 async def proxy_chat_completions(server_id: str, request: Request):
     import asyncio
@@ -4974,6 +5124,16 @@ async def proxy_chat_completions(server_id: str, request: Request):
 
     cfg = load_config()
     client_label = _request_client_label(request)
+    from core.usage_log import LOGGED_HEADER
+
+    usage_started = time.monotonic()
+    log_usage = not request.headers.get(LOGGED_HEADER)
+    if log_usage:
+        from core.caller_process import caller_identity
+
+        caller = await asyncio.to_thread(caller_identity, request)
+    else:
+        caller = {}
     request_component = request_component_identity(request)
     component_key = str(request_component.get('component_key') or '').strip()
     component_role = str(request_component.get('component_role') or '').strip()
@@ -5318,6 +5478,12 @@ async def proxy_chat_completions(server_id: str, request: Request):
                         api_url=api_url,
                         model_id=str(live.get('active_model_id') or server.get('model_id') or ''),
                     )
+                if log_usage:
+                    _record_engine_route_usage(
+                        client_label, server_id,
+                        str(live.get('active_model_id') or server.get('model_id') or ''),
+                        payload, status=200, started=usage_started, stream=True, caller=caller,
+                    )
                 mark_inference_end(
                     server_id,
                     client_label=client_label,
@@ -5363,6 +5529,12 @@ async def proxy_chat_completions(server_id: str, request: Request):
             content_type=content_type,
             server_id=server_id,
         )
+        if log_usage:
+            _record_engine_route_usage(
+                client_label, server_id, active_model,
+                payload if status_code < 400 else None,
+                status=status_code, started=usage_started, stream=False, caller=caller,
+            )
         if status_code >= 400:
             return JSONResponse(content=payload, status_code=status_code)
         guard = empty_completion_guard(payload)

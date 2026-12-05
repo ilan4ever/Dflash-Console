@@ -2949,12 +2949,60 @@
     return `<span class="lm-engine-head-controls">${gpu}${slots}${actions}</span>`;
   }
 
+  function engineClientBadges(row, server) {
+    const list = Array.isArray(row?.client_badges)
+      ? row.client_badges
+      : (Array.isArray(server?.client_badges) ? server.client_badges : null);
+    if (!list) return null;
+    const now = Date.now() / 1000;
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+      let label = String(item?.label || '').trim();
+      if (!label) continue;
+      const unknown = /^unknown api client$/i.test(label);
+      // An unnamed app is shown only while it is using the engine or just did.
+      if (unknown && !item.active && !(item.last_used && now - item.last_used < 120)) continue;
+      if (unknown) label = 'Unknown app';
+      if (seen.has(label.toLowerCase())) continue;
+      seen.add(label.toLowerCase());
+      out.push({ ...item, label, recent: !item.active && !!item.last_used && now - item.last_used < 120 });
+    }
+    // The engine is busy but no request came through the Console with a name
+    // (for example a call straight to the engine port): say so, live.
+    if (!out.some((b) => b.active) && cardIsGenerating(row, server)) {
+      out.unshift({ label: 'Unknown app', active: true, direct: true });
+    }
+    return out;
+  }
+
+  function clientBadgeTitle(info) {
+    if (info.direct) return 'The model is generating, but the request did not name its app (no X-DFlash-Client header, or it went straight to the engine port)';
+    if (info.active) return `${info.label} is using this model now`;
+    if (!info.last_used) return `${info.label} loaded this model`;
+    const ago = Math.max(0, Math.round(Date.now() / 1000 - info.last_used));
+    const when = ago < 60 ? `${ago} s ago` : ago < 3600 ? `${Math.round(ago / 60)} min ago` : `${Math.round(ago / 3600)} h ago`;
+    return `${info.label} last used this model ${when}`;
+  }
+
+  function engineMidBadgesHtml(row) {
+    if (row?.external) return '';
+    const installed = row?.launcher_id ? '' : '<span class="lm-badge installed">Installed</span>';
+    const kind = modelKindBadge(row);
+    const role = roleBadge(row, { omitStackLogo: true });
+    if (!installed && !kind && !role) return '';
+    return `<span class="lm-engine-mid-badges">${installed}${kind}${role}</span>`;
+  }
+
   function loadedByPrompt({ row, server, ready, gpuPick = '', action = '', slotsPick = '' }) {
     if (row?.external) return '';
     const gpuNow = loadedGpuNowHtml(row, server);
     const controls = engineHeadControlsHtml(gpuPick, gpuNow, action, slotsPick);
     const agents = cardAgentLabels(row, server);
-    const clients = activeClientLabels(row).filter((label) => !/^unknown api client$/i.test(label));
+    const clientBadges = engineClientBadges(row, server);
+    const clients = clientBadges
+      ? clientBadges.map((b) => b.label)
+      : activeClientLabels(row).filter((label) => !/^unknown api client$/i.test(label));
     const titles = clients.length ? clients : agents;
     if (!titles.length && !controls) return '';
     const multi = titles.length > 1;
@@ -2962,9 +3010,13 @@
     const launcherBadge = launcherLabel
       ? `<span class="lm-loaded-by-engine-badge" title="${escapeHtml(launcherLabel)} launcher engine">${escapeHtml(launcherLabel)}</span>`
       : '';
+    const usage = new Map((clientBadges || []).map((b) => [b.label, b]));
     const badges = launcherBadge + titles.map((label) => {
       const isConsole = /^dflash console$/i.test(label);
-      return `<span class="lm-loaded-by-app-badge${isConsole ? ' is-console' : ''}" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+      const info = usage.get(label);
+      const state = info ? (info.active ? ' is-live' : (clientBadges.length > 1 || info.recent ? ' is-recent' : ' is-last')) : '';
+      const tip = info ? clientBadgeTitle(info) : label;
+      return `<span class="lm-loaded-by-app-badge${isConsole ? ' is-console' : ''}${state}" title="${escapeHtml(tip)}">${escapeHtml(label)}</span>`;
     }).join('');
     const titleSet = new Set(titles.map((label) => label.toLowerCase()));
     const extraAgents = agents.filter((label) => !titleSet.has(label.toLowerCase()));
@@ -2981,9 +3033,12 @@
     const badgesHtml = titles.length
       ? `<span class="lm-loaded-by-badges">${badges}</span>`
       : '';
-    const identityBody = `${desktop ? '' : badgesHtml}${detailHtml}`.trim();
+    // Desktop: Installed and the model kind sit on the middle line, so the
+    // top line has room for every app using the engine.
+    const midBadges = desktop ? engineMidBadgesHtml(row) : '';
+    const identityBody = `${desktop ? '' : badgesHtml}${midBadges}${detailHtml}`.trim();
     const identity = identityBody
-      ? `<span class="lm-loaded-by-identity">${desktop ? '' : badgesHtml}${detailHtml}</span>`
+      ? `<span class="lm-loaded-by-identity">${desktop ? '' : badgesHtml}${midBadges}${detailHtml}</span>`
       : '';
     const hint = titles.length
       ? (detail
@@ -4859,11 +4914,11 @@
               </span>
             </span>
             <span class="lm-model-card-labels">
-              ${installedBadge}
+              ${desktopLayout ? '' : installedBadge}
               ${statusInCard}
-              ${isExternal ? '' : kindBadge}
+              ${isExternal || desktopLayout ? '' : kindBadge}
               ${accelerationBadge(row)}
-              ${roleBadge(row, { omitStackLogo: desktopLayout })}
+              ${desktopLayout ? '' : roleBadge(row, { omitStackLogo: desktopLayout })}
               ${cardDetailHtml(row)}
             </span>
           </span>
@@ -5863,7 +5918,7 @@
         visionEl.title = mmproj ? mmproj : 'Vision-capable; add a mmproj projector to enable images.';
       } else {
         visionEl.textContent = 'No';
-        visionEl.title = 'Model is not vision-capable; image attachments will be hidden in the Playground.';
+        visionEl.title = 'Model is not vision-capable; image attachments will be hidden in Chat.';
       }
     }
 

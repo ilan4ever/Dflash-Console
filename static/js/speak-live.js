@@ -591,6 +591,7 @@
 
   window.DFlashSpeakLive = {
     onViewEnter,
+    encodeWav,
     setMode,
     refreshVoices,
   };

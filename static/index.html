@@ -10,12 +10,22 @@
   <link rel="stylesheet" href="/static/css/dflash-shell.css?v=0.3.278-consolelogo">
 </head>
 <body class="df-shell">
+  <svg class="df-icon-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
+    <linearGradient id="dfIcoChat" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#3b82f6"/></linearGradient>
+    <linearGradient id="dfIcoMic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0abfc"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+    <linearGradient id="dfIcoStand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#6366f1"/></linearGradient>
+    <linearGradient id="dfIcoClip" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+    <linearGradient id="dfIcoClear" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fda4af"/><stop offset="1" stop-color="#e11d48"/></linearGradient>
+    <linearGradient id="dfIcoSpeaker" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#6366f1"/></linearGradient>
+    <linearGradient id="dfIcoGloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  </defs></svg>
   <div class="lm-app df-app">
     <aside class="df-sidenav" aria-label="Main navigation">
       <button type="button" class="df-sidenav-collapse lm-icon-btn tiny" id="sidenavCollapseBtn" title="Hide sidebar" aria-label="Hide sidebar">◀</button>
       <div class="df-sidenav-inner">
       <div class="df-brand">
-        <img src="/assets/dflash_console_logo.png" alt="" class="df-brand-logo" width="80" height="80">
+        <img src="/assets/dflash_wordmark.svg" alt="DFlash Console" class="df-brand-wordmark" width="190" height="56">
+        <img src="/assets/dflash_mark.svg" alt="" class="df-brand-logo df-brand-mark" width="40" height="40">
         <div class="df-brand-text">
           <div class="df-brand-title-row">
             <span class="df-brand-title">DFlash Console</span>
@@ -24,38 +34,51 @@
         </div>
       </div>
       <nav class="df-nav">
-        <button type="button" class="df-nav-item lm-tab active" data-tab="server">
-          <span class="df-nav-icon" aria-hidden="true">⚡</span>
-          <span class="df-nav-label">Engines</span>
-        </button>
-        <button type="button" class="df-nav-item lm-tab" data-tab="models">
-          <span class="df-nav-icon" aria-hidden="true">▤</span>
-          <span class="df-nav-label">Models</span>
-        </button>
-        <button type="button" class="df-nav-item lm-tab" data-tab="catalog">
-          <span class="df-nav-icon" aria-hidden="true">⌕</span>
-          <span class="df-nav-label">Model catalog</span>
-        </button>
-        <button type="button" class="df-nav-item lm-tab" data-tab="chat">
-          <span class="df-nav-icon" aria-hidden="true">▷</span>
-          <span class="df-nav-label">Playground</span>
-        </button>
-        <button type="button" class="df-nav-item lm-tab" data-tab="devices">
-          <span class="df-nav-icon" aria-hidden="true">◎</span>
-          <span class="df-nav-label">Nodes</span>
-        </button>
-        <button type="button" class="df-nav-item lm-tab" data-tab="settings">
-          <span class="df-nav-icon" aria-hidden="true">⚙</span>
-          <span class="df-nav-label">Settings</span>
-        </button>
-        <button type="button" class="df-nav-item lm-tab" data-tab="docs">
-          <span class="df-nav-icon" aria-hidden="true">📖</span>
-          <span class="df-nav-label">Documentation</span>
-        </button>
-        <button type="button" class="df-nav-item lm-tab" data-tab="about">
-          <span class="df-nav-icon" aria-hidden="true">ⓘ</span>
-          <span class="df-nav-label">About</span>
-        </button>
+        <div class="df-nav-group" data-group="run">
+          <div class="df-nav-section" aria-hidden="true">Run</div>
+          <button type="button" class="df-nav-item lm-tab active" data-tab="server" title="Engines">
+            <span class="df-nav-icon" aria-hidden="true">⚡</span>
+            <span class="df-nav-label">Engines</span>
+          </button>
+          <button type="button" class="df-nav-item lm-tab" data-tab="models" title="Models">
+            <span class="df-nav-icon" aria-hidden="true">▤</span>
+            <span class="df-nav-label">Models</span>
+          </button>
+          <button type="button" class="df-nav-item lm-tab" data-tab="catalog" title="Model catalog">
+            <span class="df-nav-icon" aria-hidden="true">⌕</span>
+            <span class="df-nav-label">Model catalog</span>
+          </button>
+          <button type="button" class="df-nav-item lm-tab" data-tab="chat" title="Chat">
+            <span class="df-nav-icon" aria-hidden="true"><svg class="df-ico df-ico-chat" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3c5 0 9 3.4 9 7.6s-4 7.6-9 7.6c-1 0-2-.1-2.9-.4L4.5 20l1.2-3.6C4 15 3 12.9 3 10.6 3 6.4 7 3 12 3z" fill="url(#dfIcoChat)"/><path d="M12 4.3c-4.2 0-7.6 2.7-7.7 6.1 2-2.6 5.2-3.8 9-3.6 2.4.1 4.6.9 6.2 2.2C18.8 6.2 15.7 4.3 12 4.3z" fill="url(#dfIcoGloss)"/><circle cx="8.2" cy="10.9" r="1.3" fill="#fff"/><circle cx="12" cy="10.9" r="1.3" fill="#fff"/><circle cx="15.8" cy="10.9" r="1.3" fill="#fff"/></svg></span>
+            <span class="df-nav-label">Chat</span>
+          </button>
+          <button type="button" class="df-nav-item lm-tab" data-tab="devices" title="Nodes">
+            <span class="df-nav-icon" aria-hidden="true">◎</span>
+            <span class="df-nav-label">Nodes</span>
+          </button>
+        </div>
+        <div class="df-nav-group" data-group="insights">
+          <div class="df-nav-section" aria-hidden="true">Insights</div>
+          <button type="button" class="df-nav-item lm-tab" data-tab="usage" title="Token usage">
+            <span class="df-nav-icon" aria-hidden="true">∑</span>
+            <span class="df-nav-label">Token usage</span>
+          </button>
+        </div>
+        <div class="df-nav-group" data-group="system">
+          <div class="df-nav-section" aria-hidden="true">System</div>
+          <button type="button" class="df-nav-item lm-tab" data-tab="settings" title="Settings">
+            <span class="df-nav-icon" aria-hidden="true">⚙</span>
+            <span class="df-nav-label">Settings</span>
+          </button>
+          <button type="button" class="df-nav-item lm-tab" data-tab="docs" title="Documentation">
+            <span class="df-nav-icon" aria-hidden="true">☰</span>
+            <span class="df-nav-label">Documentation</span>
+          </button>
+          <button type="button" class="df-nav-item lm-tab" data-tab="about" title="About">
+            <span class="df-nav-icon" aria-hidden="true">ⓘ</span>
+            <span class="df-nav-label">About</span>
+          </button>
+        </div>
       </nav>
       </div>
       <div class="df-sidenav-footer">
@@ -135,7 +158,7 @@
 
     <header class="lm-topnav" hidden aria-hidden="true">
       <nav class="lm-tabs">
-        <button class="lm-tab" data-tab="chat">Playground</button>
+        <button class="lm-tab" data-tab="chat">Chat</button>
         <button class="lm-tab active" data-tab="server">Engines</button>
         <button class="lm-tab" data-tab="models">Models</button>
         <button class="lm-tab" data-tab="devices">Nodes</button>
@@ -154,18 +177,19 @@ try {
 </script>
       <div class="lm-main">
 
-        <!-- Playground (chat) -->
+        <!-- Chat (also Speak, Transcribe, Embed) -->
         <div class="lm-view" data-view="chat">
           <div class="df-chat-layout">
             <aside class="df-chat-sidebar" aria-label="Chat sessions">
-              <button type="button" class="lm-btn primary small df-chat-new" id="chatNewBtn">New chat</button>
+              <button type="button" class="lm-btn primary small df-chat-new" id="chatNewBtn"><span class="df-chat-new-plus" aria-hidden="true">+</span> New chat</button>
+              <div class="df-chat-sidebar-title">Recent chats</div>
               <div class="df-chat-session-list" id="chatSessionList"></div>
               <div class="df-chat-sidebar-resize-handle" id="chatSidebarResizeHandle" role="separator" aria-orientation="vertical" aria-label="Resize chat sessions" tabindex="0"></div>
             </aside>
             <div class="df-chat-main">
               <header class="df-chat-head">
                 <div class="df-chat-toolbar">
-                  <div class="df-chat-mode" role="tablist" aria-label="Playground mode">
+                  <div class="df-chat-mode" role="tablist" aria-label="Chat mode">
                     <button type="button" class="lm-filter-chip active" data-playground-mode="chat" role="tab" aria-selected="true">Chat</button>
                     <button type="button" class="lm-filter-chip" data-playground-mode="speak" role="tab" aria-selected="false">Speak</button>
                     <button type="button" class="lm-filter-chip" data-playground-mode="transcribe" role="tab" aria-selected="false">Transcribe</button>
@@ -194,6 +218,10 @@ try {
                   </div>
                 </div>
               </header>
+              <div class="df-chat-busy-banner hidden" id="chatBusyBanner" role="status">
+                <span class="df-chat-busy-spinner" aria-hidden="true"></span>
+                <span><strong>Chat isn't ready yet.</strong> The Console is busy (it just started, or it is reading your model folders), so the model list is still loading. Chat and the Load button will work in a moment.</span>
+              </div>
               <div class="df-chat-standby-banner hidden" id="chatStandbyBanner" role="status">
                 <strong>Engines are off.</strong>
                 Turn on the engine toggle on the
@@ -203,13 +231,20 @@ try {
               <div class="df-chat-body">
                 <div class="df-chat-messages" id="chatMessages" aria-live="polite"></div>
                 <div class="df-chat-welcome" id="chatWelcome">
-                  <div class="df-chat-welcome-icon" aria-hidden="true">▷</div>
-                  <h2>Playground</h2>
-                  <p>Pick an <strong>Engine</strong> (DFlash, vLLM, Transformers, or FreeToken), then a model, then <strong>Load</strong>.</p>
-                  <p class="lm-hint">GGUF and DFlash 1 / DFlash 2 stacks stay on DFlash. Hugging Face folders use vLLM, Transformers, or FreeToken.</p>
+                  <img class="df-chat-welcome-mark" src="/assets/dflash_mark.svg" alt="" aria-hidden="true">
+                  <h2>What can I help you with?</h2>
+                  <p>Chat with any model on this PC. Pick an <strong>Engine</strong> and a <strong>Model</strong> above, press <strong>Load</strong>, then type below.</p>
+                  <div class="df-chat-suggestions" aria-label="Suggestions">
+                    <button type="button" class="df-chat-suggestion" data-chat-suggestion="Explain how speculative decoding makes a model faster, in simple words."><strong>Explain</strong><span>how speculative decoding speeds a model up</span></button>
+                    <button type="button" class="df-chat-suggestion" data-chat-suggestion="Write a Python function that reads a CSV file and prints the average of each numeric column."><strong>Write code</strong><span>a Python script that averages a CSV</span></button>
+                    <button type="button" class="df-chat-suggestion" data-chat-suggestion="Summarize the main points of the text I paste next, in five short bullets."><strong>Summarize</strong><span>a long text into five bullets</span></button>
+                    <button type="button" class="df-chat-suggestion" data-chat-suggestion="Give me three ideas for a weekend project with a local LLM, with first steps for each."><strong>Brainstorm</strong><span>weekend projects with a local LLM</span></button>
+                  </div>
+                  <p class="lm-hint">GGUF and DFlash 1 / DFlash 2 models use DFlash. Hugging Face folders use vLLM, Transformers or FreeToken.</p>
                 </div>
               </div>
               <footer class="df-chat-composer">
+                <div class="df-chat-no-model" id="chatNoModelNote" role="status" hidden></div>
                 <div class="df-chat-input-main">
                   <div class="df-chat-attachment-tray hidden" id="chatAttachmentTray" aria-live="polite"></div>
                   <div class="df-chat-composer-row">
@@ -218,17 +253,21 @@ try {
                       <span class="df-chat-active-model-id" id="chatActiveModelId"></span>
                       <span class="df-chat-active-model-tag" id="chatActiveModelTag" hidden></span>
                     </div>
+                  </div>
                     <div class="df-chat-input-shell">
                     <input id="chatFilePick" type="file" accept="image/*,.txt,.md,.markdown,.json,.csv,.tsv,.log,.py,.js,.ts,.tsx,.jsx,.html,.css,.xml,.yaml,.yml,.toml,.ini,.cfg,.sql,.sh,.ps1" multiple hidden>
-                    <textarea id="chatInput" class="df-chat-input" rows="1" placeholder="Message the model… (Enter to send, Shift+Enter for newline)" disabled></textarea>
+                    <textarea id="chatInput" class="df-chat-input" rows="1" placeholder="Message the model…" disabled></textarea>
+                    <button type="button" class="df-chat-text-clear" id="chatTextClearBtn" title="Clear the text" aria-label="Clear the text"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
                     <div class="df-chat-input-actions">
-                      <button type="button" class="df-chat-input-icon df-chat-attach-btn" id="chatAttachBtn" title="Attach images or text files" aria-label="Attach files">📎</button>
-                      <button type="button" class="df-chat-input-icon df-chat-clear-btn" id="chatClearBtn" title="Clear this chat" aria-label="Clear this chat" disabled>×</button>
+                      <button type="button" class="df-chat-input-icon df-chat-attach-btn" id="chatAttachBtn" title="Attach images or text files" aria-label="Attach files"><svg class="df-ico" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M20.5 11.2l-8.1 8.1a5.2 5.2 0 0 1-7.4-7.4l8.3-8.3a3.5 3.5 0 0 1 4.9 4.9l-8.2 8.2a1.8 1.8 0 0 1-2.5-2.5l7.6-7.6" fill="none" stroke="url(#dfIcoClip)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                      <button type="button" class="df-chat-input-icon df-chat-mic-btn" id="chatMicBtn" title="Speak instead of typing" aria-label="Speak instead of typing"><svg class="df-ico df-ico-mic" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect class="df-ico-mic-head" x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="url(#dfIcoMic)"/><rect x="9.6" y="3.6" width="1.9" height="8.6" rx=".95" fill="#fff" opacity=".4"/><path d="M12.4 6.6h1.6M12.4 9h1.6M12.4 11.4h1.6" stroke="#fff" stroke-opacity=".55" stroke-width="1.1" stroke-linecap="round"/><path class="df-ico-mic-stand" d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.8 21.2h6.4" fill="none" stroke="url(#dfIcoStand)" stroke-width="1.9" stroke-linecap="round"/></svg></button>
+                      <span class="df-chat-dictation-status" id="chatDictationStatus" role="status" aria-live="polite" hidden></span>
+                      <span class="df-chat-input-hint">Enter to send · Shift+Enter for a new line</span>
+                      <button type="button" class="df-chat-input-icon df-chat-clear-btn" id="chatClearBtn" title="Clear this chat" aria-label="Clear this chat" disabled><svg class="df-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.5 7.5l.9 11.6A2 2 0 0 0 9.4 21h5.2a2 2 0 0 0 2-1.9l.9-11.6z" fill="url(#dfIcoClear)"/><path d="M10.3 10.8v6.4M13.7 10.8v6.4" stroke="#fff" stroke-opacity=".7" stroke-width="1.3" stroke-linecap="round"/><path d="M4.5 7h15M9.5 7V4.8c0-.5.4-.8.8-.8h3.4c.5 0 .8.4.8.8V7" fill="none" stroke="url(#dfIcoClear)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                      <button type="button" class="lm-btn primary df-chat-send" id="chatSendBtn" disabled aria-label="Send message" title="Send (Enter)"><svg class="df-ico df-ico-send" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.4 11.1 19.6 4.2c.7-.3 1.4.4 1.1 1.1l-6.9 16.2c-.3.8-1.4.7-1.6-.1l-1.6-6.2-6.2-1.6c-.8-.2-.9-1.3-.1-1.6z" fill="currentColor"/><path d="M10.6 13.4 20.2 4.8" stroke="rgba(67,56,202,.6)" stroke-width="1.4" stroke-linecap="round"/></svg></button>
                     </div>
                   </div>
-                  </div>
                 </div>
-                <button type="button" class="lm-btn primary df-chat-send" id="chatSendBtn" disabled aria-label="Send message">Send</button>
               </footer>
               <div class="df-chat-status" id="chatStatus" aria-live="polite"></div>
               <section class="df-speak-panel hidden" id="speakPanel" aria-label="Text to speech">
@@ -531,6 +570,31 @@ try {
           </div>
         </div>
 
+        <!-- Token usage -->
+        <div class="lm-view" data-view="usage">
+          <div class="df-usage-page" id="dfUsagePage" data-apps-usage="page">
+            <header class="df-usage-head">
+              <div>
+                <h1>Token usage</h1>
+                <p class="lm-hint">Tokens used by every app on this PC: local models through DFlash Console, and cloud AI read from the gateway or from each app's own logs.</p>
+              </div>
+              <div class="df-usage-range" role="group" aria-label="Time range">
+                <button type="button" data-days="1">Today</button>
+                <button type="button" data-days="7" class="active">7 days</button>
+                <button type="button" data-days="30">30 days</button>
+                <button type="button" data-days="0">All</button>
+              </div>
+            </header>
+            <section class="df-apps-summary" data-apps-summary></section>
+            <section class="df-apps-grid" data-apps-grid></section>
+            <h2 class="df-usage-subhead">Gateway details <span class="lm-hint">every chat that passed through DFlash Console</span></h2>
+            <section class="df-usage-cards" id="dfUsageCards"></section>
+            <section class="df-usage-section"><h2>By day</h2><div id="dfUsageDays"></div></section>
+            <section class="df-usage-section"><h2>By app</h2><div id="dfUsageApps"></div></section>
+            <section class="df-usage-section"><h2>By model</h2><div id="dfUsageModels"></div></section>
+            <section class="df-usage-section"><h2>Claude Code by model</h2><div id="dfUsageClaude"></div></section>
+          </div>
+        </div>
         <!-- Documentation -->
         <div class="lm-view" data-view="docs">
           <div class="df-docs-layout">
@@ -761,6 +825,9 @@ try {
             <div class="lm-settings-nav-section">General</div>
             <button type="button" class="lm-settings-nav-item active" data-settings-panel="app-settings">Desktop app</button>
 
+            <div class="lm-settings-nav-section">Usage</div>
+            <button type="button" class="lm-settings-nav-item" data-settings-panel="usage-apps">Token usage</button>
+
             <div class="lm-settings-nav-section">Security</div>
             <button type="button" class="lm-settings-nav-item" data-settings-panel="sec-access">Sign-in &amp; keys</button>
 
@@ -789,7 +856,7 @@ try {
           <div class="lm-settings-content">
             <div class="lm-settings-panel" data-settings-panel="dl-components">
               <div class="lm-settings-header"><h2>Downloads &amp; engines</h2></div>
-              <p class="lm-setting-desc" data-settings-search="vllm transformers freetoken piper whisper downloads install engine modules">Everything you download after setup: LLM engines (vLLM, Transformers, FreeToken), speech runtimes, and Hugging Face model downloads. Install an engine here, then pick it on the Engines, Playground, or Models tab and load a model.</p>
+              <p class="lm-setting-desc" data-settings-search="vllm transformers freetoken piper whisper downloads install engine modules">Everything you download after setup: LLM engines (vLLM, Transformers, FreeToken), speech runtimes, and Hugging Face model downloads. Install an engine here, then pick it on the Engines, Chat, or Models tab and load a model.</p>
 
               <section class="lm-settings-section lm-component-update-settings" data-settings-search="automatic engine updates versions pypi free token vllm transformers">
                 <div class="lm-setting-row">
@@ -1422,7 +1489,7 @@ try {
               <section class="lm-settings-section">
                 <div class="lm-settings-section-head">
                   <strong>OpenAI-compatible engines</strong>
-                  <p class="lm-setting-desc">These URLs work today with Playground, API clients, and many integrations</p>
+                  <p class="lm-setting-desc">These URLs work today with Chat, API clients, and many integrations</p>
                 </div>
                 <div id="settingsMcpEngines" class="lm-mcp-engine-list"></div>
               </section>
@@ -1433,6 +1500,23 @@ try {
                 </div>
                 <pre class="lm-metadata-pre lm-mcp-json" id="settingsMcpJson">{}</pre>
               </section>
+            </div>
+
+            <div class="lm-settings-panel" data-settings-panel="usage-apps">
+              <div class="lm-settings-header"><h2>Token usage</h2><div class="lm-settings-header-actions"><a class="lm-btn small" href="#usage" data-open-view="usage">Open full page with gateway details</a></div></div>
+              <div class="df-usage-page" data-apps-usage="settings">
+                <header class="df-usage-head">
+                  <p class="lm-hint lm-setting-desc" data-settings-search="tokens usage report apps cloud local claude deepseek chatgpt cost">Tokens each app used: local models through the gateway (port 8001), and cloud services that pass through the gateway or keep logs on this PC (Claude Code, DeepSeek Harness).</p>
+                  <div class="df-usage-range" role="group" aria-label="Time range">
+                    <button type="button" data-days="1">Today</button>
+                    <button type="button" data-days="7" class="active">7 days</button>
+                    <button type="button" data-days="30">30 days</button>
+                    <button type="button" data-days="0">All</button>
+                  </div>
+                </header>
+                <section class="df-apps-summary" data-apps-summary></section>
+                <section class="df-apps-grid" data-apps-grid></section>
+              </div>
             </div>
 
             <div class="lm-settings-panel" data-settings-panel="int-api-providers">
@@ -1496,7 +1580,7 @@ try {
                   <label class="lm-toggle"><input type="checkbox" id="runtimeStopOthersToggle"><span class="lm-toggle-track"></span></label>
                 </div>
                 <div class="lm-setting-row">
-                  <div><strong>Warn when a runtime runs on CPU</strong><p class="lm-setting-desc">Show a reminder in the Playground when the active TTS/STT runtime is set to CPU</p></div>
+                  <div><strong>Warn when a runtime runs on CPU</strong><p class="lm-setting-desc">Show a reminder on the Chat page when the active TTS/STT runtime is set to CPU</p></div>
                   <label class="lm-toggle"><input type="checkbox" id="runtimeCpuWarnToggle"><span class="lm-toggle-track"></span></label>
                 </div>
               </section>
@@ -2306,9 +2390,13 @@ try {
   <script src="/static/js/release-notice.js"></script>
   <script src="/static/js/nodes-live.js"></script>
   <script src="/static/js/about-live.js"></script>
+  <script src="/static/js/usage-live.js"></script>
+  <script src="/static/js/apps-usage-live.js"></script>
   <script src="/static/js/bug-report-live.js"></script>
   <script src="/static/js/chat-live.js?v=0.3.278-caller"></script>
   <script src="/static/js/speak-live.js"></script>
+  <script src="/static/js/chat-voice.js"></script>
+  <script src="/static/js/chat-busy.js"></script>
   <script src="/static/js/dflash-console-ui.js"></script>
   <script src="/static/js/select-theme.js"></script>
 </body>

@@ -71,13 +71,16 @@ def allows_basename_only_match(filename: str) -> bool:
 
 def is_auxiliary_gguf_filename(filename: str) -> bool:
     """GGUF sidecars that should not count as an installed model weight file."""
-    lower = str(filename or '').strip().lower()
-    if not lower.endswith('.gguf'):
-        return lower.endswith('.part')
+    full = str(filename or '').strip().lower().replace('\\', '/')
+    if not full.endswith('.gguf'):
+        return full.endswith('.part')
+    # Repos keep sidecars in folders too (MTP/mtp-*.gguf, mmproj/...): judge the base name.
+    lower = full.rsplit('/', 1)[-1]
+    if re.search(r'(?:^|/)(?:mmproj|mtp|draft)/', full):
+        return True
     if (
         'imatrix' in lower
         or lower.startswith('mmproj')
-        or '/mmproj/' in lower.replace('\\', '/')
         or '.mmproj' in lower
         or lower.startswith('mtp-')
         or lower.endswith('.part')

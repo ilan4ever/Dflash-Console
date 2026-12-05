@@ -409,7 +409,14 @@ def _annotate_search_fit(payload: dict[str, Any], *, category: str) -> dict[str,
     annotate_hf_models_fit(models, category=category)
     from core.hf_catalog_recommend import apply_catalog_recommendations
 
-    payload['models'] = apply_catalog_recommendations(models)
+    query = str(payload.get('query') or '')
+    if query:
+        # Results cached before name ranking was kept are still in download
+        # order; rank them by name again so "Qwen 4" leads with Qwen4 models.
+        from core.hf_catalog_index import _rank_rows
+
+        models = _rank_rows(query, models) or models
+    payload['models'] = apply_catalog_recommendations(models, query=query)
     return payload
 
 

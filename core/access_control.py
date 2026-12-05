@@ -137,6 +137,12 @@ CONSOLE_LOCAL_ONLY_ROUTES = (
     'POST /api/models/import-into-console',
     # config import and export (the libraries list is the file sandbox)
     'GET /api/config/export',
+    # token usage per app and model (reveals which apps ran what)
+    'GET /api/usage',
+    # Claude Code token usage read from this PC's session logs
+    'GET /api/usage/claude-code',
+    # per-app token reports (gateway, harness and Claude Code logs)
+    'GET /api/usage/apps',
     'POST /api/setup/complete',
     'GET /api/presets/export',
     'POST /api/presets/import',
@@ -258,6 +264,8 @@ CONSOLE_SESSION_ROUTES = (
     'GET /api/runtimes/manifests',
     'GET /api/runtimes/{runtime_id}/install',
     'GET /api/runtimes/{runtime_id}/voices',
+    'GET /api/speech/status',
+    'POST /api/speech/{kind}/download',
     'POST /api/runtimes/{runtime_id}/start',
     'POST /api/runtimes/{runtime_id}/stop',
     'GET /api/runtimes/{runtime_id}/logs',
@@ -320,6 +328,12 @@ GATEWAY_KEY_ROUTES = (
     'POST /v1/audio/transcriptions',
 )
 
+# Token usage of every app on this PC: programs on this PC only.
+GATEWAY_LOCAL_ONLY_ROUTES = (
+    'GET /v1/usage',
+    'GET /v1/usage/apps',
+)
+
 GATEWAY_SESSION_ROUTES = (
     'GET /openapi.json',
     'GET /docs',
@@ -352,6 +366,7 @@ def console_route_table() -> dict[tuple[str, str], str]:
 def gateway_route_table() -> dict[tuple[str, str], str]:
     table: dict[tuple[str, str], str] = {}
     table.update(_routes(KEY, GATEWAY_KEY_ROUTES))
+    table.update(_routes(LOCAL_ONLY, GATEWAY_LOCAL_ONLY_ROUTES))
     table.update(_routes(SESSION, GATEWAY_SESSION_ROUTES))
     return table
 

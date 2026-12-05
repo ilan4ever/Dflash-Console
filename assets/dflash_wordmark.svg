@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 70" role="img" aria-label="DFlash Console">
+  <defs>
+    <linearGradient id="dfD" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d946ef"/>
+      <stop offset="0.55" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="dfLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#c026d3"/>
+      <stop offset="0.5" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="dfSpeed" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a855f7" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+    <filter id="dfGlow" x="-20%" y="-30%" width="140%" height="160%">
+      <feGaussianBlur stdDeviation="1.6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- speed lines -->
+  <g fill="url(#dfSpeed)">
+    <rect x="14" y="12" width="20" height="3.4" rx="1.7"/>
+    <rect x="6" y="20" width="26" height="3.4" rx="1.7"/>
+    <rect x="1" y="28" width="5" height="3.4" rx="1.7"/>
+    <rect x="9" y="28" width="21" height="3.4" rx="1.7"/>
+    <rect x="16" y="36" width="12" height="3.4" rx="1.7"/>
+  </g>
+  <!-- DFlash -->
+  <text x="30" y="42" font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="42" font-weight="900" font-style="italic" letter-spacing="-1">
+    <tspan fill="url(#dfD)" filter="url(#dfGlow)">D</tspan><tspan fill="#f2f5f9">Flash</tspan>
+  </text>
+  <!-- CONSOLE -->
+  <text x="33" y="60" font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="7.2" fill="url(#dfLine)">CONSOLE</text>
+  <!-- underline with trailing dashes -->
+  <rect x="30" y="65" width="160" height="1.6" rx="0.8" fill="url(#dfLine)"/>
+  <g fill="#22d3ee">
+    <rect x="195" y="64.6" width="6" height="2.4" rx="1" transform="skewX(-30)"/>
+    <rect x="205" y="64.6" width="6" height="2.4" rx="1" transform="skewX(-30)"/>
+  </g>
+</svg>

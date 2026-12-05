@@ -1057,7 +1057,7 @@
             }).join('');
             const defaultVoiceRow = (rt.runtime_id === 'piper' || rt.runtime_id === 'vibevoice')
               ? `<div class="lm-setting-row">
-                <div><strong>Default voice</strong><p class="lm-setting-desc">${rt.runtime_id === 'vibevoice' ? 'VibeVoice voice preset (speaker)' : 'Piper voice used by the Playground Speak tab'}</p></div>
+                <div><strong>Default voice</strong><p class="lm-setting-desc">${rt.runtime_id === 'vibevoice' ? 'VibeVoice voice preset (speaker)' : 'Piper voice used by the Chat page Speak tab'}</p></div>
                 <select class="lm-select" data-rt-field="default_voice" data-rt-index="${index}">
                   <option value="">Default (first)</option>
                   ${voiceOptions}
@@ -1066,7 +1066,7 @@
               : '';
             const defaultModelRow = (rt.runtime_id === 'stt' || rt.runtime_id === 'faster-whisper')
               ? `<div class="lm-setting-row">
-                <div><strong>Default STT model</strong><p class="lm-setting-desc">Whisper model used by the Playground Transcribe tab</p></div>
+                <div><strong>Default STT model</strong><p class="lm-setting-desc">Whisper model used by the Chat page Transcribe tab</p></div>
                 <select class="lm-select" data-rt-field="default_model" data-df-model-filter="1" data-rt-index="${index}">
                   <option value="">Default (first)</option>
                   ${modelOptions}
@@ -1310,7 +1310,7 @@
       if (installed && latest) return `Update available: ${installed} → ${latest}. Click Update / repair.`;
       return 'A newer download is available — click Update / repair.';
     }
-    if (status === 'installed') return 'Ready — pick this engine on Engines, Models, or Playground, then Load.';
+    if (status === 'installed') return 'Ready — pick this engine on Engines, Models, or Chat, then Load.';
     if (status === 'installing') {
       const pct = row?.install_progress != null ? ` (${Math.round(Number(row.install_progress))}%)` : '';
       return `Downloading and installing…${pct}`;

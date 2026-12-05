@@ -892,14 +892,19 @@ def _siblings_for_download_list(
 
 
 def _quant_rank(filename: str) -> int:
-    """Lower rank = better default download. Prefer Q4_K_M, then nearby Q4/Q5 quants."""
+    """Lower rank = better default download.
+
+    Ilan wants the smallest file that keeps the quality: IQ4_XS and Q4_K_S are
+    within about 1% of Q4_K_M and several GB smaller, so they lead.
+    """
     lower = str(filename or '').lower()
     if 'imatrix' in lower or lower.endswith('.part'):
         return 10_000
     ranked: list[tuple[str, int]] = [
-        ('q4_k_m', 0),
+        ('iq4_xs', 0),
         ('q4_k_s', 1),
-        ('q4_0', 2),
+        ('q4_k_m', 2),
+        ('q4_0', 3),
         ('q5_k_m', 3),
         ('q5_k_s', 4),
         ('q3_k_m', 5),
@@ -911,7 +916,6 @@ def _quant_rank(filename: str) -> int:
         ('q2_k', 20),
         ('q2_k_s', 21),
         ('iq4_nl', 40),
-        ('iq4_xs', 41),
         ('iq3_xxs', 50),
         ('iq3_s', 51),
         ('iq2_xxs', 60),
@@ -1129,12 +1133,37 @@ def build_download_options(files: list[dict[str, Any]] | None) -> list[dict[str,
             incomplete=False,
         )
 
+    from core.hf_local_match import is_auxiliary_gguf_filename
+
+    # Model weights first (smallest to largest), then sidecars such as
+    # mmproj / MTP heads, so the first option is never a helper file.
     options.sort(key=lambda row: (
         0 if row.get('kind') == 'quant' else 1,
+        1 if is_auxiliary_gguf_filename(str(row.get('filename') or '')) else 0,
+        int(row.get('size_bytes') or 0),
         str(row.get('label') or '').lower(),
         str(row.get('filename') or '').lower(),
     ))
     return options
+
+
+def default_download_option(
+    options: list[dict[str, Any]] | None,
+    preferred_filename: str = '',
+) -> dict[str, Any] | None:
+    """The download option holding the preferred quant (any of its shards)."""
+    from core.hf_local_match import is_auxiliary_gguf_filename
+
+    rows = [row for row in options or [] if isinstance(row, dict)]
+    wanted = str(preferred_filename or '').strip()
+    if wanted:
+        for row in rows:
+            if wanted == row.get('filename') or wanted in (row.get('files') or []):
+                return row
+    return next(
+        (row for row in rows if not is_auxiliary_gguf_filename(str(row.get('filename') or ''))),
+        rows[0] if rows else None,
+    )
 
 
 def _preferred_gguf_size(siblings: list[Any] | None) -> tuple[float | None, str]:
@@ -2323,7 +2352,7 @@ def _finalize_search_models(
     annotate_hf_models_fit(models, cfg=config, category=cat_key)
     from core.hf_catalog_recommend import apply_catalog_recommendations
 
-    return apply_catalog_recommendations(models)
+    return apply_catalog_recommendations(models, query=needle)
 
 
 def _search_models_by_repo_id(
@@ -2597,14 +2626,17 @@ def search_models(
     if needle:
         from core.hf_catalog_index import _rank_rows
 
+        # Keep the name ranking: re-sorting by downloads put "Qwen3-4B" above
+        # "Qwen4-35B" for the query "Qwen 4".
         models = _rank_rows(needle, models)
-    models.sort(
-        key=lambda row: (
-            0 if 'dflash' in str(row.get('id') or '').lower() else 1,
-            0 if str(row.get('pipeline_tag') or '') == 'text-generation' else 1,
-            -int(row.get('downloads') or 0),
-        ),
-    )
+    else:
+        models.sort(
+            key=lambda row: (
+                0 if 'dflash' in str(row.get('id') or '').lower() else 1,
+                0 if str(row.get('pipeline_tag') or '') == 'text-generation' else 1,
+                -int(row.get('downloads') or 0),
+            ),
+        )
     models = _finalize_search_models(
         models,
         needle=needle,
@@ -2979,7 +3011,9 @@ def get_model_detail(
     enriched_raw = dict(raw)
     enriched_raw['siblings'] = siblings
     summary = _summary_from_model(enriched_raw)
-    default_option = download_options[0] if download_options else None
+    default_option = default_download_option(
+        download_options, str(preferred.get('filename') or '') if preferred else '',
+    )
     snapshot_gb = None
     if not use_gguf_only and not gguf_files:
         from core.hf_model_fit import bytes_to_size_gb
@@ -3038,7 +3072,10 @@ def get_model_detail(
         'gguf_files': gguf_files,
         'download_files': files,
         'download_options': download_options,
-        'default_download': preferred.get('filename') if preferred else '',
+        'default_download': (
+            str(default_option.get('filename') or '') if default_option
+            else (preferred.get('filename') if preferred else '')
+        ),
         'accelerator_only': _is_accelerator_only_repo(
             siblings,
             repo_id=repo,
