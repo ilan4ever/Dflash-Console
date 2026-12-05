@@ -2516,6 +2516,7 @@
       return;
     }
     localStorage.setItem('dflashConsole.chatCheckpointKey', install.path);
+    localStorage.setItem('dflashConsole.chatPreferredModel', install.path);
     window.DFlashShell?.setView('chat');
     void window.DFlashChatLive?.onViewEnter?.();
     toast('Selected in Chat — pick an engine and click Load');

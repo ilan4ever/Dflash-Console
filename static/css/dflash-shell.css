@@ -14149,3 +14149,101 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
     animation: none;
   }
 }
+
+/* ----- Chat: no model loaded, Loaded button, load-on-send question ----- */
+.df-shell .lm-view[data-view="chat"] .df-chat-no-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto 8px;
+  max-width: 860px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 180, 106, 0.35);
+  background: rgba(217, 180, 106, 0.08);
+  color: #e6edf3;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-no-model[hidden] {
+  display: none;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-no-model strong {
+  color: #e8cf96;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-no-model em {
+  font-style: normal;
+  font-weight: 700;
+  color: #c4b5fd;
+}
+
+.df-shell .df-chat-note-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d9b46a;
+  box-shadow: 0 0 0 4px rgba(217, 180, 106, 0.15);
+}
+
+/* Composer looks inactive until a model is loaded (still typeable). */
+.df-shell .lm-view[data-view="chat"] .df-chat-composer.is-idle .df-chat-input-main {
+  filter: saturate(0.55);
+  opacity: 0.82;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-composer.is-idle .df-chat-input-main:focus-within {
+  filter: none;
+  opacity: 1;
+}
+
+.df-shell .lm-view[data-view="chat"] .df-chat-load-btn.is-ready:disabled {
+  border-color: rgba(127, 200, 160, 0.35);
+  background: #17211d;
+  color: #7fc8a0;
+  box-shadow: none;
+  cursor: default;
+  opacity: 1;
+}
+
+.df-chat-confirm .df-voice-modal-body p {
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+
+.df-chat-confirm-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #2a313c;
+  background: #0d1117;
+  font-size: 12.5px;
+  color: #e6edf3;
+  font-variant-numeric: tabular-nums;
+}
+
+.df-chat-confirm-key {
+  display: inline-block;
+  min-width: 70px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9aa5b1;
+}
+
+.df-chat-confirm .df-chat-confirm-fit {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.df-chat-confirm .df-chat-confirm-fit.ok { color: #7fc8a0; background: rgba(127, 200, 160, 0.1); }
+.df-chat-confirm .df-chat-confirm-fit.warn { color: #e8cf96; background: rgba(217, 180, 106, 0.1); }
+.df-chat-confirm .df-chat-confirm-fit.bad { color: #f3a08c; background: rgba(232, 120, 96, 0.1); }

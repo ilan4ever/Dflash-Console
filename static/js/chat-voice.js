@@ -195,6 +195,48 @@
 
   const hasWords = (text) => /[\p{L}\p{N}]/u.test(text);
 
+  const wordKey = (word) => word.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+
+  // Whisper invents words from noise (the mic click, breath, silence): most
+  // often one short phrase repeated ("Okay. Okay. Okay."). Returns the phrase
+  // when the whole text is 1-3 words said 3+ times, else ''.
+  function repeatedOnly(text) {
+    const words = String(text || '').split(/\s+/).filter((w) => wordKey(w));
+    for (let size = 1; size <= 3; size++) {
+      if (words.length < size * 3 || words.length % size) continue;
+      const unit = words.slice(0, size).map(wordKey).join(' ');
+      let same = true;
+      for (let i = size; i < words.length && same; i += size) {
+        same = words.slice(i, i + size).map(wordKey).join(' ') === unit;
+      }
+      if (same) return words.slice(0, size).join(' ').replace(/[.,!?;:]+$/, '');
+    }
+    return '';
+  }
+
+  /** Collapse runs of the same word said 3+ times in a row to one. */
+  function collapseRepeats(text) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const out = [];
+    let run = 0;
+    for (const word of words) {
+      const key = wordKey(word);
+      const prev = out.length ? wordKey(out[out.length - 1]) : null;
+      run = key && key === prev ? run + 1 : 0;
+      if (run >= 2) continue; // keep at most two in a row ("no no" is real speech)
+      out.push(word);
+    }
+    return out.join(' ');
+  }
+
+  /** Clean one result; partial previews drop pure repetition entirely. */
+  function cleanTranscript(text, { partial = false } = {}) {
+    const raw = String(text || '').trim();
+    if (!raw) return '';
+    if (repeatedOnly(raw)) return ''; // noise, not speech
+    return collapseRepeats(raw);
+  }
+
   async function transcribeRange(rec, from, to) {
     const encode = window.DFlashSpeakLive?.encodeWav;
     if (!encode || to - from <= 0) return '';
@@ -254,10 +296,14 @@
     try {
       const text = await transcribeRange(rec, from, end);
       if (epoch !== rec.epoch) return; // the box was cleared meanwhile
-      if (finalize) commit(rec, text);
+      if (finalize) commit(rec, cleanTranscript(text));
       else if (phraseId === rec.phraseId && rec === recording) {
-        rec.partial = text;
-        render(rec);
+        const clean = cleanTranscript(text, { partial: true });
+        // Keep the previous preview rather than flash noise words.
+        if (clean || !rec.partial) {
+          rec.partial = clean;
+          render(rec);
+        }
       }
     } catch (err) {
       setStatus(`Dictation: ${err.message || err}`);
@@ -341,7 +387,7 @@
           const end = Math.min(rec.total, rec.phraseStart + piece);
           const text = await transcribeRange(rec, rec.phraseStart, end);
           rec.phraseStart = end;
-          commit(rec, text);
+          commit(rec, cleanTranscript(text));
         }
       } else {
         commit(rec, '');

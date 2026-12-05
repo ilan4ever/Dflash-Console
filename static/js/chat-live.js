@@ -4,6 +4,9 @@
   const STORAGE_KEY = 'dflashConsole.chatSessions';
   const ACTIVE_KEY = 'dflashConsole.chatActiveId';
   const CHECKPOINT_KEY = 'dflashConsole.chatCheckpointKey';
+  // The model the user picked in Chat. Written only by a real choice, so a
+  // fallback (list not ready, filter changed) never replaces it.
+  const PREFERRED_KEY = 'dflashConsole.chatPreferredModel';
 
   let sessions = [];
   let activeId = localStorage.getItem(ACTIVE_KEY) || '';
@@ -813,6 +816,17 @@
     const visibleModels = selectedSource
       ? engineModels.filter((m) => String(window.DFlashModelGroups?.sourceIdFor?.(m) || '').trim().toLowerCase() === sourceKey)
       : engineModels;
+    const visibleKeys = new Set(visibleModels.map((m) => modelCatalogKey(m)));
+    const preferred = readPreferredModel();
+    // A model on this PC's GPU beats a cloud model (cloud always counts as loaded).
+    const loadedVisible = visibleModels.find((m) => !isCloudCatalogModel(m) && modelLoadState(m) === 'loaded')
+      || visibleModels.find((m) => modelLoadState(m) === 'loaded');
+    // The remembered choice wins; then what was shown; then a loaded model; then the first.
+    const want = (preferred && visibleKeys.has(preferred) && preferred)
+      || (prev && visibleKeys.has(prev) && prev)
+      || (loadedVisible && modelCatalogKey(loadedVisible))
+      || (visibleModels[0] && modelCatalogKey(visibleModels[0]))
+      || '';
     if (window.DFlashModelGroups?.renderGroupedSelectOptions) {
       pick.innerHTML = window.DFlashModelGroups.renderGroupedSelectOptions(visibleModels, {
         catalogKey: modelCatalogKey,
@@ -824,7 +838,7 @@
         },
         optionClass: (model) => (modelLoadState(model) === 'loaded' ? 'is-loaded' : ''),
         placeholder: 'Select model…',
-        selectedKey: prev,
+        selectedKey: want,
       });
     } else {
       const sorted = window.DFlashModelGroups?.sortModels?.(visibleModels, {
@@ -833,7 +847,7 @@
       const options = ['<option value="">Select model…</option>'];
       for (const model of sorted) {
         const key = modelCatalogKey(model);
-        const selected = key === prev ? ' selected' : '';
+        const selected = key === want ? ' selected' : '';
         const state = modelLoadState(model);
         const suffix = state === 'loaded' ? ' · Loaded' : state === 'loading' ? ' · Loading…' : '';
         options.push(
@@ -844,15 +858,10 @@
     }
     window.DFlashSelectTheme?.syncSelect?.(pick);
 
-    if (prev && visibleModels.some((m) => modelCatalogKey(m) === prev)) {
-      pick.value = prev;
-      selectedCheckpointKey = prev;
-    } else if (selectedCheckpointKey && visibleModels.some((m) => modelCatalogKey(m) === selectedCheckpointKey)) {
-      pick.value = selectedCheckpointKey;
-    } else if (visibleModels[0]) {
-      selectedCheckpointKey = modelCatalogKey(visibleModels[0]);
-      pick.value = selectedCheckpointKey;
-      persist();
+    if (want) {
+      pick.value = want;
+      selectedCheckpointKey = want;
+      window.DFlashSelectTheme?.syncSelect?.(pick);
     }
   }
 
@@ -1228,11 +1237,18 @@
           : 'Message the model… (Enter to send, Shift+Enter for newline)';
       }
     }
-    if (sendBtn) sendBtn.disabled = !ready || (!String(input?.value || '').trim() && !pendingAttachments.length);
+    const hasDraft = !!String(input?.value || '').trim() || pendingAttachments.length > 0;
+    // Send also works before the model is loaded: it asks to load it first.
+    const canSendAfterLoad = !!selectedModel && selectedState !== 'loading' && !sending && !loadingCheckpoint;
+    if (sendBtn) {
+      sendBtn.disabled = !hasDraft || !(ready || canSendAfterLoad);
+      sendBtn.title = ready && selectedState === 'loaded' ? 'Send (Enter)' : 'Load the model and send (Enter)';
+    }
+    renderNoModelNote(selectedModel, selectedState);
     if (loadBtn) {
       const usingChat = selectedState === 'loaded';
       loadBtn.textContent = usingChat
-        ? 'Using chat'
+        ? '✓ Loaded'
         : selectedState === 'loading' || loadingCheckpoint
           ? 'Loading…'
           : 'Load';
@@ -1247,6 +1263,96 @@
         ? 'Attach images or text files'
         : 'Text files only — this model does not support image input';
     }
+  }
+
+  function renderNoModelNote(model, state) {
+    const note = document.getElementById('chatNoModelNote');
+    const composer = document.querySelector('.lm-view[data-view="chat"] .df-chat-composer');
+    const idle = playgroundChatAllowed() && state !== 'loaded' && !loadingCheckpoint && state !== 'loading';
+    composer?.classList.toggle('is-idle', idle);
+    if (!note) return;
+    note.hidden = !idle;
+    if (!idle) return;
+    const name = model ? checkpointLabel(model) : '';
+    note.innerHTML = name
+      ? `<span class="df-chat-note-dot" aria-hidden="true"></span><span><strong>${escapeHtml(name)} isn't loaded.</strong> Press <em>Load</em> above, or just send — Chat will ask to load it first.</span>`
+      : '<span class="df-chat-note-dot" aria-hidden="true"></span><span><strong>No model loaded.</strong> Pick a model above to start chatting.</span>';
+  }
+
+  /** GPU memory the model needs (GB), from the library's estimate or file size. */
+  function modelVramNeedGb(model) {
+    const est = Number(model?.estimated_vram_mb) || 0;
+    if (est > 0) return est / 1024;
+    const size = Number(model?.size_gb) || (Number(model?.size_bytes) || 0) / 1024 ** 3;
+    return size > 0 ? size + 1 : 0;
+  }
+
+  function chatConfirm({ title, body, confirmLabel }) {
+    return new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'df-voice-modal df-chat-confirm';
+      wrap.innerHTML = `<div class="df-voice-modal-card" role="dialog" aria-modal="true">
+        <h3></h3><div class="df-voice-modal-body"></div>
+        <div class="df-voice-modal-actions">
+          <button type="button" class="lm-btn" data-answer="no">Cancel</button>
+          <button type="button" class="lm-btn primary df-voice-primary" data-answer="yes"></button>
+        </div></div>`;
+      wrap.querySelector('h3').textContent = title;
+      wrap.querySelector('.df-voice-modal-body').innerHTML = body;
+      wrap.querySelector('[data-answer="yes"]').textContent = confirmLabel;
+      const close = (value) => { wrap.remove(); resolve(value); };
+      wrap.querySelectorAll('[data-answer]').forEach((btn) => {
+        btn.addEventListener('click', () => close(btn.dataset.answer === 'yes'));
+      });
+      wrap.addEventListener('click', (event) => { if (event.target === wrap) close(false); });
+      wrap.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(false); });
+      document.body.appendChild(wrap);
+      wrap.querySelector('[data-answer="yes"]')?.focus();
+    });
+  }
+
+  let confirmingLoad = false;
+
+  /** Warn when loading would swap out a model another app may be using. */
+  function replaceNote(model) {
+    const serverId = String(model?.server_id || model?.bound_profile_id || '').trim();
+    const server = serverId ? serverById.get(serverId) : null;
+    const others = Array.isArray(server?.loaded_models) ? server.loaded_models.filter(Boolean) : [];
+    if (!server || server.status !== 'loaded' || !others.length) return '';
+    return `<p class="df-chat-confirm-fit warn">This replaces <strong>${escapeHtml(others.join(', '))}</strong> on the ${escapeHtml(server.label || server.id)} engine. Other apps using it will lose it.</p>`;
+  }
+
+  /** Ask before loading the selected model for a message; shows GPU room. */
+  async function confirmLoadForSend(model) {
+    const name = checkpointLabel(model);
+    const need = modelVramNeedGb(model);
+    let gpus = [];
+    try {
+      const resp = await fetch('/api/gpu-devices', { cache: 'no-store' });
+      const data = await resp.json();
+      gpus = Array.isArray(data?.gpus) ? data.gpus : [];
+    } catch (_err) { /* show the question without GPU numbers */ }
+    const free = gpus.map((gpu) => Number(gpu.vram_free_gb) || 0);
+    const totalFree = free.reduce((sum, value) => sum + value, 0);
+    const bestFree = free.length ? Math.max(...free) : 0;
+    const fmt = (value) => `${value.toFixed(1)} GB`;
+    const freeList = gpus
+      .map((gpu) => `${escapeHtml(gpu.display_name || gpu.name || `GPU ${gpu.index}`)} ${fmt(Number(gpu.vram_free_gb) || 0)}`)
+      .join(' · ');
+    let fit = '';
+    if (need && gpus.length) {
+      if (need <= bestFree) fit = '<p class="df-chat-confirm-fit ok">Fits on one GPU.</p>';
+      else if (need <= totalFree) fit = '<p class="df-chat-confirm-fit warn">Too big for one GPU — it will be split across your GPUs.</p>';
+      else fit = '<p class="df-chat-confirm-fit bad">Not enough free GPU memory. Loading may fail, or spill into RAM and run very slowly. Unload another model first.</p>';
+    }
+    const body = `
+      <p><strong>${escapeHtml(name)}</strong> isn't loaded yet. Load it now and send your message?</p>
+      <div class="df-chat-confirm-facts">
+        ${need ? `<span><span class="df-chat-confirm-key">Needs</span> about ${fmt(need)} of GPU memory</span>` : ''}
+        ${freeList ? `<span><span class="df-chat-confirm-key">Free now</span> ${freeList}</span>` : ''}
+      </div>
+      ${fit}${replaceNote(model)}`;
+    return chatConfirm({ title: 'Load model to chat?', body, confirmLabel: 'Load and send' });
   }
 
   function formatInferenceStats(stats, { live = false } = {}) {
@@ -1673,6 +1779,26 @@
     const attachments = pendingAttachments.slice();
     if (!text && !attachments.length) return;
 
+    const selected = selectedCatalogModel();
+    const selectedState = modelLoadState(selected);
+    if (selected && selectedState === 'loading') {
+      toast('The model is still loading — send again in a moment', false);
+      return;
+    }
+    if (selected && selectedState !== 'loaded') {
+      if (confirmingLoad) return;
+      confirmingLoad = true;
+      let yes = false;
+      try {
+        yes = await confirmLoadForSend(selected);
+      } finally {
+        confirmingLoad = false;
+      }
+      if (!yes) return;
+      await loadCheckpoint();
+      if (modelLoadState(selectedCatalogModel()) !== 'loaded') return;
+    }
+
     const engine = chatReadyEngine();
     if (!engine) {
       toast('Load a model first', false);
@@ -1847,6 +1973,7 @@
 
     document.getElementById('chatCheckpointPick')?.addEventListener('change', (e) => {
       selectedCheckpointKey = e.target.value || '';
+      rememberModel(selectedCheckpointKey);
       syncEngineToModel();
       persist();
       updateComposerState();
@@ -1889,6 +2016,20 @@
   });
 
 
+  function readPreferredModel() {
+    try {
+      return String(localStorage.getItem(PREFERRED_KEY) || '').trim();
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  function rememberModel(key) {
+    const value = String(key || '').trim();
+    if (!value) return;
+    try { localStorage.setItem(PREFERRED_KEY, value); } catch (_err) { /* ignore */ }
+  }
+
   function readCheckpointKeyFromStorage() {
     try {
       return String(localStorage.getItem(CHECKPOINT_KEY) || '').trim();
@@ -1902,6 +2043,7 @@
     if (!next) return false;
     selectedCheckpointKey = next;
     try { localStorage.setItem(CHECKPOINT_KEY, next); } catch (_err) { /* ignore */ }
+    rememberModel(next);
     if (persistSelection) persist();
     renderPickers();
     syncEngineToModel();
