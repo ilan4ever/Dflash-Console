@@ -338,6 +338,7 @@
       .replace(/<br\s*\/?>/gi, ' ')
       .replace(/<\/(?:p|div|h[1-6])>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
+      .replace(/<[^>]*$/, ' ') // a tag cut off by truncation
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -1251,8 +1252,16 @@
     return modality ? `${modality} · Hugging Face model` : 'Hugging Face model';
   }
 
+  function catalogHasFullWeights(model) {
+    // A repo that ships real model files (>= 6 GB) is not a draft, even if it
+    // also carries an MTP / draft add-on.
+    return catalogDownloadOptions(model).some((opt) =>
+      !isAuxiliaryCatalogFilename(opt.filename) && (Number(opt.size_gb) || 0) >= 6);
+  }
+
   function catalogDraftPrimary(model) {
     if (model?.accelerator_only === true) return false;
+    if (catalogHasFullWeights(model)) return false;
     if (model?.catalog_draft_primary === true) return true;
     if (model?.catalog_draft_primary === false) return false;
     return catalogLooksLikeSidecarRepo(model);
@@ -1453,9 +1462,32 @@
     ].join(' ').toLowerCase();
   }
 
+  /** One chip in the detail header. kind: status | cap | fact. */
+  function headerChip(label, kind, tone = '', title = '') {
+    const toneAttr = tone ? ` data-tone="${escapeHtml(tone)}"` : '';
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    return `<span class="df-hdr-chip" data-kind="${kind}"${toneAttr}${titleAttr}>${escapeHtml(label)}</span>`;
+  }
+
+  function titleCaseTag(text) {
+    const value = String(text || '').trim();
+    if (!value) return '';
+    if (/^[A-Z0-9.\-]+$/.test(value) && value.length <= 5) return value; // GGUF, 35B, LLM
+    return value.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_m, sep, ch) => sep + ch.toUpperCase());
+  }
+
   function catalogDetailBadges(model) {
-    const badges = [];
-    const shared = window.DFlashModelCard?.classificationTags?.(model) || '';
+    const status = [];
+    const caps = [];
+    const facts = [];
+    const seen = new Set();
+    const push = (list, label, kind, tone, title) => {
+      const key = String(label || '').trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      list.push(headerChip(label, kind, tone, title));
+    };
+
     const accelerator = window.DFlashModelCard?.isAccelerator?.(model) === true;
     const haystack = catalogHaystack(model);
     const hfTags = Array.isArray(model?.tags)
@@ -1466,65 +1498,57 @@
     const hasTag = (pattern) => hfTags.some((tag) => pattern.test(tag));
     const hasText = (pattern) => pattern.test(haystack);
 
-    if (shared) badges.push(shared);
-    if (catalogDraftPrimary(model)) {
-      badges.push(catalogBadge(
-        'draft',
-        'orange',
-        'MTP or draft sidecar — download a full quant from this repo to chat, not the draft file alone',
-      ));
-    }
-    if (!accelerator && catalogDflashCompatible(model)) badges.push(catalogDflashCompatibleBadge());
-    // The logo is reserved for a DFlash stack that is already registered and
-    // loadable in this Console. Text in a README or a compatible tag is not
-    // proof that this repository is installed locally.
-    if (
-      !window.DFlashModelCard?.isStack?.(model)
-      && catalogReadyToLoad(model)
-      && catalogDflashCompatible(model)
-    ) {
-      badges.push(catalogDflashLabel());
-    }
-    if (catalogReadyToLoad(model)) badges.push(catalogBadge('ready to load', 'gold'));
+    // Status: what you can do with it here.
+    const readyToLoad = catalogReadyToLoad(model);
+    if (readyToLoad) push(status, 'Ready to load', 'status', 'gold', 'Installed and ready in this Console');
     if (model?.runnable) {
-      badges.push(catalogBadge('runnable', 'green', 'Runnable in DFlash Console'));
+      push(status, 'Runnable', 'status', 'green', 'Runs in DFlash Console');
     } else if (model?.downloadable && model?.modality && model?.modality !== 'llm') {
-      badges.push(catalogBadge('download-only', 'yellow', 'Downloadable, but no Console runtime is installed for this modality yet'));
+      push(status, 'Download only', 'status', 'yellow', 'Downloadable, but no Console runtime is installed for this modality yet');
     }
-    if (hasTag(/vision|multimodal|image-text|mmproj/) || hasText(/-vl-|mmproj|vision|multimodal/)) {
-      badges.push(catalogBadge('vision', 'purple'));
+    if (catalogDraftPrimary(model)) {
+      push(status, 'Draft', 'status', 'orange', 'MTP or draft add-on — download a full quant from this repo to chat');
     }
-    if (hasTag(/tool|function-calling|agentic/) || hasText(/\btools?\b|function calling|agentic/)) {
-      badges.push(catalogBadge('tools', 'green'));
+    if (!accelerator && catalogDflashCompatible(model)) {
+      push(status, 'DFlash compatible', 'status', 'gold', 'Download a GGUF file first, then create the DFlash stack from the Models tab');
     }
-    if (!accelerator && (hasTag(/reason|think|chain-of-thought|cot/) || hasText(/reasoning|\bthink\b|chain-of-thought/))) {
-      badges.push(catalogBadge('reasoning', 'yellow'));
-    }
-    if (hasTag(/conversational|instruct|chat/) || hasText(/\binstruct\b|\bchat\b/)) {
-      badges.push(catalogBadge('instruct', 'blue'));
-    }
-    if (hasTag(/speculative|draft-model|speculator/) || hasText(/speculative decoding|draft model/)) {
-      badges.push(catalogBadge('speculative', 'purple'));
-    }
+    const dflashLogo = !window.DFlashModelCard?.isStack?.(model) && readyToLoad && catalogDflashCompatible(model)
+      ? catalogDflashLabel() : '';
 
-    const paramTag = hfTags.find((tag) => /^\d+(?:\.\d+)?b$/i.test(tag) || /^\d+(?:\.\d+)?\s*b$/i.test(tag));
+    // Capabilities: the shared model-card tags plus what the repo says.
+    const shared = window.DFlashModelCard?.classificationTags?.(model) || '';
+    if (shared) {
+      const holder = document.createElement('div');
+      holder.innerHTML = shared;
+      holder.querySelectorAll('span, .lm-tag').forEach((el) => {
+        if (el.children.length) return;
+        push(caps, titleCaseTag(el.textContent), 'cap', 'neutral', el.getAttribute('title') || '');
+      });
+    }
+    if (hasTag(/vision|multimodal|image-text|mmproj/) || hasText(/-vl-|mmproj|vision|multimodal/)) push(caps, 'Vision', 'cap', 'purple');
+    if (hasTag(/tool|function-calling|agentic/) || hasText(/\btools?\b|function calling|agentic/)) push(caps, 'Tools', 'cap', 'green');
+    if (!accelerator && (hasTag(/reason|think|chain-of-thought|cot/) || hasText(/reasoning|\bthink\b|chain-of-thought/))) push(caps, 'Reasoning', 'cap', 'gold');
+    if (hasTag(/conversational|instruct|chat/) || hasText(/\binstruct\b|\bchat\b/)) push(caps, 'Instruct', 'cap', 'blue');
+    if (hasTag(/speculative|draft-model|speculator/) || hasText(/speculative decoding|draft model/)) push(caps, 'Speculative', 'cap', 'purple');
+
+    // Facts: size, family, format.
+    const paramTag = hfTags.find((tag) => /^\d+(?:\.\d+)?\s*b$/i.test(tag));
     const paramMatch = haystack.match(/\b(\d+(?:\.\d+)?)\s*b\b/);
-    if (paramTag) badges.push(catalogBadge(paramTag.replace(/\s+/g, '').toUpperCase(), 'blue'));
-    else if (paramMatch) badges.push(catalogBadge(`${paramMatch[1].toUpperCase()}B`, 'blue'));
-
+    if (paramTag) push(facts, paramTag.replace(/\s+/g, '').toUpperCase(), 'fact', '', 'Parameters');
+    else if (paramMatch) push(facts, `${paramMatch[1].toUpperCase()}B`, 'fact', '', 'Parameters');
     const archHaystack = haystack.replace(/llama\.cpp/g, ' ');
     for (const arch of ['gemma', 'qwen', 'mistral', 'deepseek', 'phi', 'llama']) {
       if (hasTag(new RegExp(`^${arch}\\d*`)) || new RegExp(`\\b${arch}\\b`).test(archHaystack)) {
-        badges.push(catalogBadge(arch, 'blue'));
+        push(facts, titleCaseTag(arch === 'deepseek' ? 'DeepSeek' : arch), 'fact', '', 'Model family');
         break;
       }
     }
-
     const files = model?.download_files || model?.gguf_files || [];
     const format = files[0]?.format || (model?.has_gguf ? 'gguf' : '');
-    if (format) badges.push(catalogBadge(String(format).toUpperCase(), 'blue'));
+    if (format) push(facts, String(format).toUpperCase(), 'fact', '', 'File format');
 
-    return badges.join('');
+    const group = (items, name) => (items.length ? `<span class="df-hdr-group" data-group="${name}">${items.join('')}</span>` : '');
+    return [dflashLogo, group(status, 'status'), group(caps, 'caps'), group(facts, 'facts')].join('');
   }
 
   const FIT_CACHE_VERSION = 'v8'; // v8: search order and recommendations follow the query
@@ -2254,6 +2278,20 @@
     }
   }
 
+  const DOWNLOAD_BTN_STATES = ['download', 'starting', 'downloading', 'installed', 'resume'];
+
+  /** One place that sets the catalog Download button's text, state and colour. */
+  function setDownloadButton(btn, action, text, disabled) {
+    if (!btn) return;
+    btn.dataset.action = action;
+    btn.disabled = Boolean(disabled);
+    DOWNLOAD_BTN_STATES.forEach((state) => btn.classList.toggle(`is-${state}`, state === action));
+    btn.setAttribute('aria-busy', action === 'starting' || action === 'downloading' ? 'true' : 'false');
+    btn.innerHTML = action === 'starting' || action === 'downloading'
+      ? `<span class="hf-btn-spinner" aria-hidden="true"></span><span>${escapeHtml(text)}</span>`
+      : `<span>${escapeHtml(text)}</span>`;
+  }
+
   async function refreshInstallUI(model) {
     if (!model) return;
     const filename = getSelectedFilename();
@@ -2262,6 +2300,8 @@
       updateCardDownloadUI(model, activeJob);
       return;
     }
+    // The click already showed "Starting…": keep it until the job appears or fails.
+    if (document.getElementById('hfDownloadBtn')?.dataset.action === 'starting') return;
     const install = filename ? await resolveLocalInstall(model, filename) : null;
     const selectedIsAuxiliary = isAuxiliaryCatalogFilename(filename);
     const weightInstall = install && !selectedIsAuxiliary ? install : null;
@@ -2278,9 +2318,7 @@
     hideCardDownloadProgress();
     if (installed) {
       if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Installed';
-        btn.dataset.action = 'installed';
+        setDownloadButton(btn, 'installed', '✓ Installed', true);
       }
       saveNote?.classList.add('hidden');
       if (installedNote) {
@@ -2292,9 +2330,7 @@
       card?.classList.toggle('ready-to-load', stackReady);
     } else if (incomplete) {
       if (btn) {
-        btn.disabled = false;
-        btn.dataset.action = 'resume';
-        btn.textContent = 'Resume download';
+        setDownloadButton(btn, 'resume', '↻ Resume download', false);
       }
       saveNote?.classList.add('hidden');
       if (installedNote) {
@@ -2310,9 +2346,7 @@
       card?.classList.remove('ready-to-load');
     } else if (auxiliaryOnly) {
       if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Download';
-        btn.dataset.action = 'download';
+        setDownloadButton(btn, 'download', '↓ Download', false);
       }
       saveNote?.classList.remove('hidden');
       if (installedNote) {
@@ -2325,9 +2359,7 @@
       card?.classList.remove('ready-to-load');
     } else if (stackReady) {
       if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Download';
-        btn.dataset.action = 'download';
+        setDownloadButton(btn, 'download', '↓ Download', false);
       }
       saveNote?.classList.remove('hidden');
       installedNote?.classList.add('hidden');
@@ -2335,9 +2367,7 @@
       card?.classList.add('ready-to-load');
     } else {
       if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Download';
-        btn.dataset.action = 'download';
+        setDownloadButton(btn, 'download', '↓ Download', false);
       }
       saveNote?.classList.remove('hidden');
       installedNote?.classList.add('hidden');
@@ -2396,9 +2426,7 @@
     }
 
     if (btn) {
-      btn.disabled = true;
-      btn.textContent = 'Downloading...';
-      btn.dataset.action = 'downloading';
+      setDownloadButton(btn, 'downloading', 'Downloading…', true);
     }
     saveNote?.classList.add('hidden');
     installedNote?.classList.add('hidden');
@@ -2577,9 +2605,9 @@
       : (downloadHint
         ? `<p class="lm-setting-desc df-catalog-download-hint">${escapeHtml(downloadHint)}</p>`
         : '');
-    const downloadBtnLabel = initialSize ? `↓ Download (${initialSize})` : '↓ Download';
+    const downloadBtnLabel = '↓ Download';
     const downloadBtn = downloadOptions.length
-      ? `<button class="lm-btn hf-primary hf-download-btn" type="button" id="hfDownloadBtn" data-action="download" title="Download from Hugging Face">${escapeHtml(downloadBtnLabel)}</button>`
+      ? `<button class="lm-btn hf-primary hf-download-btn is-download" type="button" id="hfDownloadBtn" data-action="download" title="Download from Hugging Face"><span>${escapeHtml(downloadBtnLabel)}</span></button>`
       : (filesPending
         ? '<button class="lm-btn hf-primary hf-download-btn" type="button" disabled>Fetching files…</button>'
         : '');
@@ -2607,6 +2635,8 @@
     const readmeHtml = readmePending
       ? '<p class="lm-readme-empty">Fetching README from Hugging Face…</p>'
       : renderReadmeContent(model.readme, model.id);
+    const headerSize = (!isAuxiliaryCatalogFilename(defaultOpt?.filename) && formatCatalogFileSize(defaultOpt))
+      || (model.size_label && model.size_label !== '—' ? model.size_label : '');
     pane.innerHTML = `
       <div class="df-catalog-model-card${catalogReadyToLoad(model) ? ' ready-to-load' : ''}">
         <div class="lm-search-detail-head">
@@ -2620,15 +2650,17 @@
                 </div>
                 <div class="lm-search-detail-tools" id="hfDownloadButtonTools">
                   <button class="lm-btn ghost small" type="button" id="hfCreateStackBtn">Create DFlash stack</button>
-                  <a class="lm-btn ghost small" href="${escapeHtml(model.url || catalogModelUrl(model))}" target="_blank" rel="noopener noreferrer">Open HF</a>
+                  <a class="lm-btn ghost small" href="${escapeHtml(model.url || catalogModelUrl(model))}" target="_blank" rel="noopener noreferrer">Open on HF ↗</a>
                 </div>
               </div>
               <div class="df-catalog-model-badges">${catalogDetailBadges(model)}</div>
-              <p class="lm-search-stats">
-                <span class="lm-search-item-author">${escapeHtml(modelCardAuthor(model))}</span>
-                · ${escapeHtml(model.downloads_label || '0')} downloads · ★ ${model.likes || 0}
-                · Updated ${escapeHtml(model.updated_ago || '—')}${model.size_label && model.size_label !== '—' ? ` · ${escapeHtml(model.size_label)}` : ''}
-              </p>
+              <div class="lm-search-stats df-hdr-meta">
+                <span class="lm-search-item-author df-hdr-author">${escapeHtml(modelCardAuthor(model))}</span>
+                <span class="df-hdr-meta-item" title="Downloads"><span class="df-hdr-meta-icon" aria-hidden="true">↓</span>${escapeHtml(model.downloads_label || '0')}</span>
+                <span class="df-hdr-meta-item" title="Likes on Hugging Face"><span class="df-hdr-meta-icon" aria-hidden="true">★</span>${escapeHtml(Number(model.likes || 0).toLocaleString())}</span>
+                <span class="df-hdr-meta-item" title="Last updated"><span class="df-hdr-meta-icon" aria-hidden="true">⟳</span>${escapeHtml(model.updated_ago || '—')}</span>
+                ${headerSize ? `<span class="df-hdr-meta-item" title="Size of the recommended file"><span class="df-hdr-meta-icon" aria-hidden="true">◫</span>${escapeHtml(headerSize)}</span>` : ''}
+              </div>
               ${summaryHtml}
               <div class="df-catalog-quant-download-row">
                 ${filePick}
@@ -2691,7 +2723,7 @@
       const opt = selectedDownloadOption(model);
       const btn = document.getElementById('hfDownloadBtn');
       const size = formatCatalogFileSize(opt);
-      if (btn && size) btn.textContent = `↓ Download (${size})`;
+      if (btn && size && btn.dataset.action === 'download') setDownloadButton(btn, 'download', '↓ Download', false);
       void refreshInstallUI(model);
     });
     document.getElementById('hfDownloadBtn')?.addEventListener('click', async (event) => {
@@ -2713,6 +2745,7 @@
         }
       }
       const libraryId = document.getElementById('hfLibraryPick')?.value || downloadLibraryId;
+      setDownloadButton(btn, 'starting', 'Starting…', true);
       void startDownload(model.id, filename, libraryId, model);
     });
     updateSelectedFileSize(model);
@@ -2921,7 +2954,22 @@
     }
   }
 
+  function clearStartingButton() {
+    const btn = document.getElementById('hfDownloadBtn');
+    if (btn?.dataset.action === 'starting') setDownloadButton(btn, 'download', '↓ Download', false);
+  }
+
   async function startDownload(repoId, filename, libraryId, model) {
+    try {
+      return await startDownloadInner(repoId, filename, libraryId, model);
+    } finally {
+      // Success switched the button to "Downloading…"; anything else lands here still "Starting…".
+      clearStartingButton();
+      if (model && document.getElementById('hfDownloadBtn')?.dataset.action === 'download') void refreshInstallUI(model);
+    }
+  }
+
+  async function startDownloadInner(repoId, filename, libraryId, model) {
     const install = model ? await resolveLocalInstall(model, filename) : null;
     const repoIncomplete = model?.local_incomplete === true;
     if (install && !repoIncomplete && !isAuxiliaryCatalogFilename(filename)) {

@@ -13908,3 +13908,244 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
 .df-shell .df-quant-fit[data-fit="ok"] { color: #7fc8a0; background: rgba(127, 200, 160, 0.1); }
 .df-shell .df-quant-fit[data-fit="warn"] { color: #d9b46a; background: rgba(217, 180, 106, 0.1); }
 .df-shell .df-quant-fit[data-fit="bad"] { color: #f3a08c; background: rgba(232, 120, 96, 0.1); }
+
+/* ---- Catalog detail header: one design language ---- */
+.df-shell .lm-view[data-view="catalog"] .lm-search-detail-title-group h2 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: #e6edf3;
+}
+
+.df-shell .lm-view[data-view="catalog"] .lm-search-copy-repo {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid #2a313c;
+  background: #161b22;
+  color: #9aa5b1;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.df-shell .lm-view[data-view="catalog"] .lm-search-copy-repo:hover {
+  color: #e6edf3;
+  border-color: #3a4452;
+}
+
+.df-shell .lm-view[data-view="catalog"] .lm-search-detail-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.df-shell .lm-view[data-view="catalog"] .lm-search-detail-tools .lm-btn.ghost {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #2a313c;
+  background: #161b22;
+  color: #e6edf3;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.df-shell .lm-view[data-view="catalog"] .lm-search-detail-tools .lm-btn.ghost:hover {
+  border-color: rgba(127, 200, 160, 0.45);
+  background: #1b222b;
+}
+
+/* Badges: status (filled) · capabilities (tinted) · facts (outlined, mono). */
+.df-shell .lm-view[data-view="catalog"] .df-catalog-model-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 0 6px;
+}
+
+.df-shell .df-hdr-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.df-shell .df-hdr-group + .df-hdr-group {
+  padding-left: 12px;
+  border-left: 1px solid #2a313c;
+}
+
+.df-shell .df-hdr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid #2a313c;
+  background: #1a2029;
+  color: #e6edf3;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  text-transform: none;
+}
+
+/* Status: filled, strongest. */
+.df-shell .df-hdr-chip[data-kind="status"] { font-weight: 700; }
+.df-shell .df-hdr-chip[data-kind="status"][data-tone="green"] { color: #0d1117; background: #7fc8a0; border-color: #7fc8a0; }
+.df-shell .df-hdr-chip[data-kind="status"][data-tone="gold"] { color: #1a1407; background: #d9b46a; border-color: #d9b46a; }
+.df-shell .df-hdr-chip[data-kind="status"][data-tone="yellow"] { color: #1a1407; background: #e8cf96; border-color: #e8cf96; }
+.df-shell .df-hdr-chip[data-kind="status"][data-tone="orange"] { color: #1a0d07; background: #f0a37a; border-color: #f0a37a; }
+
+/* Capabilities: neutral chip with a coloured dot. */
+.df-shell .df-hdr-chip[data-kind="cap"]::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #9aa5b1;
+}
+.df-shell .df-hdr-chip[data-kind="cap"][data-tone="purple"]::before { background: #b094ff; }
+.df-shell .df-hdr-chip[data-kind="cap"][data-tone="green"]::before { background: #7fc8a0; }
+.df-shell .df-hdr-chip[data-kind="cap"][data-tone="gold"]::before { background: #d9b46a; }
+.df-shell .df-hdr-chip[data-kind="cap"][data-tone="blue"]::before { background: #8cc4ff; }
+
+/* Facts: quiet, outlined, monospace. */
+.df-shell .df-hdr-chip[data-kind="fact"] {
+  background: transparent;
+  color: #9aa5b1;
+  font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+  font-size: 11px;
+}
+
+/* Meta line: author + icon facts. */
+.df-shell .lm-view[data-view="catalog"] .df-hdr-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 4px 0 2px;
+  font-size: 12.5px;
+  color: #9aa5b1;
+}
+
+.df-shell .lm-view[data-view="catalog"] .df-hdr-author {
+  color: #7fc8a0;
+  font-weight: 700;
+}
+
+.df-shell .df-hdr-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+  color: #c9d1d9;
+}
+
+.df-shell .df-hdr-meta-icon {
+  color: #6e7781;
+  font-size: 11px;
+}
+
+.df-shell .lm-view[data-view="catalog"] .lm-search-detail-identity .lm-search-description {
+  margin: 10px 0 12px;
+  color: #9aa5b1;
+  line-height: 1.55;
+}
+
+/* ---- Download button states ---- */
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  border-radius: 9px;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease;
+}
+
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-download:active {
+  transform: translateY(1px) scale(0.98);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.df-shell .hf-btn-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: hfBtnSpin 0.7s linear infinite;
+}
+
+@keyframes hfBtnSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* Pressed: right away, before the server answers. */
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-starting,
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-starting:disabled {
+  background: #08654c;
+  border-color: #0b8f6b;
+  color: #e6fff6;
+  opacity: 1;
+  cursor: progress;
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* Downloading: blue, moving stripes. */
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-downloading,
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-downloading:disabled {
+  color: #eaf4ff;
+  opacity: 1;
+  cursor: progress;
+  border-color: #3b82c4;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.10) 0 10px, rgba(255, 255, 255, 0) 10px 20px),
+    linear-gradient(180deg, #2f6fae, #1f4f82);
+  background-size: 28px 28px, 100% 100%;
+  animation: hfBtnStripes 0.9s linear infinite;
+  box-shadow: 0 0 0 1px rgba(140, 196, 255, 0.2), 0 0 16px rgba(80, 150, 230, 0.35);
+}
+
+@keyframes hfBtnStripes {
+  to { background-position: 28px 0, 0 0; }
+}
+
+/* Installed: quiet green outline. */
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-installed,
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-installed:disabled {
+  background: rgba(127, 200, 160, 0.1);
+  border-color: rgba(127, 200, 160, 0.5);
+  color: #7fc8a0;
+  opacity: 1;
+  cursor: default;
+  box-shadow: none;
+}
+
+/* Resume: gold. */
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-resume {
+  background: #b8913f;
+  border-color: #d9b46a;
+  color: #1a1407;
+}
+
+.df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-resume:hover {
+  background: #d9b46a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-shell .hf-btn-spinner,
+  .df-shell .lm-view[data-view="catalog"] .lm-btn.hf-download-btn.is-downloading {
+    animation: none;
+  }
+}
