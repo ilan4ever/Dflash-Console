@@ -59,6 +59,7 @@ _DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 _STATE_LOCK = threading.Lock()
+_LOAD_LOCK = threading.Lock()
 _PROFILE: dict[str, Any] = {}
 _PROCESS: subprocess.Popen | None = None
 _ACTIVE_MODEL = ''
@@ -171,6 +172,12 @@ class FasterWhisperRuntimeAdapter:
         return {'success': True, 'stopped': True, 'runtime_id': self.runtime_id}
 
     def load(self, model: dict[str, Any]) -> dict[str, Any]:
+        # One load at a time: two Console windows (or the Chat warm-up and the
+        # mic) asking together must not reload the same model twice.
+        with _LOAD_LOCK:
+            return self._load(model)
+
+    def _load(self, model: dict[str, Any]) -> dict[str, Any]:
         global _ACTIVE_MODEL, _DEVICE, _COMPUTE_TYPE
         model_path = str((model or {}).get('path') or '').strip()
         if not model_path:
@@ -185,6 +192,23 @@ class FasterWhisperRuntimeAdapter:
             return {'success': False, 'error': f'faster-whisper model must be a directory, not found: {model_path}'}
         if not (path_obj / 'model.bin').is_file():
             return {'success': False, 'error': f'model.bin not found in faster-whisper model directory: {model_path}'}
+        with _STATE_LOCK:
+            running = _PROCESS is not None and _PROCESS.poll() is None
+            same = running and _ACTIVE_MODEL == str(path_obj) and _PORT > 0
+            port = _PORT
+        if same:
+            return {
+                'success': True,
+                'loaded': True,
+                'already_loaded': True,
+                'runtime_id': self.runtime_id,
+                'model': str(path_obj),
+                'device': _DEVICE,
+                'compute_type': _COMPUTE_TYPE,
+                'port': port,
+                'host': _HOST,
+                'api_url': f'http://{_HOST}:{port}',
+            }
         worker = self._ensure_worker()
         if not worker.get('success'):
             return worker

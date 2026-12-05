@@ -150,7 +150,7 @@
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // Small model on the CPU: loads in seconds and never queues behind GPU work.
-      body: JSON.stringify({ path: model.path, load_settings: { device: 'cpu', compute_type: 'int8' } }),
+      body: JSON.stringify({ path: model.path, load_settings: { device: 'cpu', compute_type: 'int8', vad_filter: true } }),
     });
     if (!data?.success) throw new Error(data?.error || 'could not load the Whisper model');
     return true;
@@ -165,7 +165,7 @@
   const MIN_PARTIAL = 1.0; // seconds of phrase audio before the first partial
   const PARTIAL_STEP = 0.8; // seconds between partials
   const FINALIZE_SILENCE = 0.9; // quiet that ends a phrase
-  const MAX_PHRASE = 20; // seconds: force a phrase end
+  const MAX_PHRASE = 15; // seconds: longest audio sent in one request (Whisper repeats itself on long chunks)
   const VOICE_MAX_THRESHOLD = 0.006; // RMS that always counts as voice
   const SILENCE_FLOOR = 0.0025;
 
@@ -224,24 +224,29 @@
   }
 
   async function tick(rec) {
-    if (rec !== recording || rec.inflight || !rec.ready) return;
+    if (rec !== recording || rec.inflight) return;
     const now = performance.now() / 1000;
     const phrase = (rec.total - rec.phraseStart) / rec.rate;
     const quiet = now - rec.lastVoiceAt;
     if (!rec.phraseVoiced) {
-      // Nothing said yet: keep only a short lead-in so silence is never sent.
+      // Nothing said yet: keep only a short lead-in so silence is never sent
+      // (also while the model is still loading, so no silent backlog builds up).
       if (phrase > 2.5) rec.phraseStart = Math.max(rec.phraseStart, rec.total - Math.floor(1.0 * rec.rate));
       return;
     }
-    const end = rec.total;
-    const finalize = quiet >= FINALIZE_SILENCE || phrase >= MAX_PHRASE;
+    if (!rec.ready) return;
+    // A backlog (speech while the model loaded) goes out in MAX_PHRASE pieces.
+    const maxSamples = Math.floor(MAX_PHRASE * rec.rate);
+    const long = rec.total - rec.phraseStart > maxSamples;
+    const end = long ? rec.phraseStart + maxSamples : rec.total;
+    const finalize = long || quiet >= FINALIZE_SILENCE;
     if (!finalize && (phrase < MIN_PARTIAL || now - rec.lastPartialAt < PARTIAL_STEP)) return;
     const from = rec.phraseStart;
     const phraseId = rec.phraseId;
     const epoch = rec.epoch;
     if (finalize) {
       rec.phraseStart = end;
-      rec.phraseVoiced = false;
+      if (!long) rec.phraseVoiced = false;
       rec.phraseId += 1;
     }
     rec.inflight = true;
@@ -331,7 +336,13 @@
       while (rec.inflight) await new Promise((r) => setTimeout(r, 50));
       if (rec.phraseVoiced && rec.total > rec.phraseStart) {
         setStatus('Finishing…');
-        commit(rec, await transcribeRange(rec, rec.phraseStart, rec.total));
+        const piece = Math.floor(MAX_PHRASE * rec.rate);
+        while (rec.phraseStart < rec.total && !rec.cleared) {
+          const end = Math.min(rec.total, rec.phraseStart + piece);
+          const text = await transcribeRange(rec, rec.phraseStart, end);
+          rec.phraseStart = end;
+          commit(rec, text);
+        }
       } else {
         commit(rec, '');
       }

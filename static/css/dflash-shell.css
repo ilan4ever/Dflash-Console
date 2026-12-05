@@ -13618,3 +13618,30 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
 .df-shell .lm-view[data-view="chat"] .df-chat-dictation-status:not([hidden]) ~ .df-chat-input-hint {
   display: none;
 }
+
+/* Chat: "not ready yet" while the model list loads on a busy Console */
+.df-shell .df-chat-busy-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #e6edf3;
+  background: rgba(217, 180, 106, 0.1);
+  border-bottom: 1px solid rgba(217, 180, 106, 0.3);
+}
+
+.df-shell .df-chat-busy-banner strong {
+  color: #d9b46a;
+}
+
+.df-shell .df-chat-busy-spinner {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(217, 180, 106, 0.3);
+  border-top-color: #d9b46a;
+  border-radius: 50%;
+  animation: df-voice-spin 0.8s linear infinite;
+}

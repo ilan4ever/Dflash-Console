@@ -225,17 +225,25 @@ def _start_listener_watchdog() -> None:
 
 def _warm_usage_reports() -> None:
     """Read the token-usage logs once after start, so Token usage opens fast."""
-    time.sleep(20)  # let engines and the UI start first
+    # Wait out the start-up rush (model scans, the UI's first requests), then
+    # read only the default 7-day range: all history is seconds of CPU.
+    time.sleep(120)
     try:
         from core.app_usage import build_all
 
-        build_all(days=0)
+        build_all(days=7)
     except Exception:
         pass
 
 
 @asynccontextmanager
 async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    try:
+        from core import stall_watch
+
+        stall_watch.start()
+    except Exception:
+        pass
     try:
         from core.support_journal import ensure_support_meta, journal_event
 
@@ -496,7 +504,10 @@ async def log_console_api_requests(request: Request, call_next):
             and '/v1/' not in path and not path.endswith(('/embed/batch', '/cancel-inference')):
         global _LAST_ENGINE_MUTATION_AT
         _LAST_ENGINE_MUTATION_AT = time.time()
+    from core import stall_watch
+
     start = time.perf_counter()
+    stall_token = stall_watch.begin(request.method, path)
     remote = request.client.host if request.client else ''
     client_label = resolve_client_label(request)
     query = request.url.query
@@ -510,6 +521,7 @@ async def log_console_api_requests(request: Request, call_next):
         error = str(exc)
         raise
     finally:
+        stall_watch.end(stall_token)
         record_api_call(
             method=request.method,
             path=path,

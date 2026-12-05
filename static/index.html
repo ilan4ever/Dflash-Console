@@ -218,6 +218,10 @@ try {
                   </div>
                 </div>
               </header>
+              <div class="df-chat-busy-banner hidden" id="chatBusyBanner" role="status">
+                <span class="df-chat-busy-spinner" aria-hidden="true"></span>
+                <span><strong>Chat isn't ready yet.</strong> The Console is busy (it just started, or it is reading your model folders), so the model list is still loading. Chat and the Load button will work in a moment.</span>
+              </div>
               <div class="df-chat-standby-banner hidden" id="chatStandbyBanner" role="status">
                 <strong>Engines are off.</strong>
                 Turn on the engine toggle on the
@@ -2391,6 +2395,7 @@ try {
   <script src="/static/js/chat-live.js?v=0.3.278-caller"></script>
   <script src="/static/js/speak-live.js"></script>
   <script src="/static/js/chat-voice.js"></script>
+  <script src="/static/js/chat-busy.js"></script>
   <script src="/static/js/dflash-console-ui.js"></script>
   <script src="/static/js/select-theme.js"></script>
 </body>
