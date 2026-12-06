@@ -14247,3 +14247,15 @@ html.df-narrow body.df-shell .df-brand-mark { display: block; }
 .df-chat-confirm .df-chat-confirm-fit.ok { color: #7fc8a0; background: rgba(127, 200, 160, 0.1); }
 .df-chat-confirm .df-chat-confirm-fit.warn { color: #e8cf96; background: rgba(217, 180, 106, 0.1); }
 .df-chat-confirm .df-chat-confirm-fit.bad { color: #f3a08c; background: rgba(232, 120, 96, 0.1); }
+
+/* Chat: clear + Send always sit at the right edge. The hint usually pushes
+   them there; while dictating (or on narrow windows) the hint is hidden, so
+   the clear button takes over the push. */
+.df-shell .lm-view[data-view="chat"] .df-chat-dictation-status:not([hidden]) ~ .df-chat-clear-btn {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .df-shell .lm-view[data-view="chat"] .df-chat-input-actions .df-chat-clear-btn {
+    margin-left: auto;
+  }
+}

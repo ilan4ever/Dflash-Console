@@ -637,6 +637,7 @@
   }
 
   function noteCatalogResult() {
+    if (catalogLoaded) document.body.dataset.chatCatalog = 'ready';
     if (catalogModels.length) {
       catalogRetryAttempt = 0;
       if (catalogRetryTimer) {
@@ -1485,7 +1486,41 @@
     return Math.min(max, Math.max(min, value));
   }
 
-  function showLoadModal(label, detail) {
+  // When the engine reports no progress (a shared router can't measure one
+  // model), the bar moves on an estimate from the file size instead of
+  // sitting at 8% and looking stuck. A real number always wins.
+  const loadModalState = { timer: 0, startedAt: 0, sizeGb: 0, shownPct: 8, realPct: null, label: '' };
+
+  function formatElapsed(ms) {
+    const secs = Math.max(0, Math.round(ms / 1000));
+    return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  }
+
+  function paintLoadModal() {
+    const text = document.getElementById('chatLoadModalText');
+    const bar = document.getElementById('chatLoadModalBar');
+    const elapsedMs = Date.now() - loadModalState.startedAt;
+    let pct = loadModalState.realPct;
+    if (!Number.isFinite(pct)) {
+      // Roughly 3 s per GB from disk to GPU; ease toward 92% and wait there.
+      const tau = Math.max(8, (loadModalState.sizeGb || 8) * 3);
+      pct = 8 + 84 * (1 - Math.exp(-(elapsedMs / 1000) / tau));
+    }
+    loadModalState.shownPct = Math.max(loadModalState.shownPct, Math.min(100, pct));
+    if (bar) bar.style.width = `${loadModalState.shownPct.toFixed(1)}%`;
+    if (text && !loadModalState.warming) {
+      const pctLabel = Number.isFinite(loadModalState.realPct) ? ` ${Math.round(loadModalState.realPct)}%` : '';
+      text.textContent = `Loading ${loadModalState.label}…${pctLabel} · ${formatElapsed(elapsedMs)}`;
+    }
+  }
+
+  function showLoadModal(label, detail, sizeGb = 0) {
+    window.clearInterval(loadModalState.timer);
+    Object.assign(loadModalState, {
+      startedAt: Date.now(), sizeGb: Number(sizeGb) || 0, shownPct: 8, realPct: null,
+      label: label || 'model', warming: false,
+    });
+    loadModalState.timer = window.setInterval(paintLoadModal, 500);
     const modal = document.getElementById('chatLoadModal');
     const title = document.getElementById('chatLoadModalTitle');
     const text = document.getElementById('chatLoadModalText');
@@ -1512,10 +1547,15 @@
     const progress = norm.pct;
     const label = server?.model_id || server?.label || server?.active_model_id || 'model';
     const warming = server?.warming || server?.runtime_id === 'freetoken';
+    loadModalState.warming = Boolean(warming);
     if (Number.isFinite(progress) && progress > 0) {
-      if (bar) bar.style.width = `${Math.min(100, Math.max(8, progress))}%`;
-      const verb = warming ? 'Warming' : 'Loading';
-      if (text) text.textContent = `${verb} ${label}… ${Math.round(progress)}%`;
+      loadModalState.realPct = progress;
+      if (warming) {
+        if (bar) bar.style.width = `${Math.min(100, Math.max(8, progress))}%`;
+        if (text) text.textContent = `Warming ${label}… ${Math.round(progress)}%`;
+      } else {
+        paintLoadModal();
+      }
       if (hint) {
         hint.textContent = warming
           ? (norm.detail || 'Building expert banks in WSL. Chat stays disabled until warmup finishes.')
@@ -1523,13 +1563,15 @@
       }
       return;
     }
-    if (text && !text.textContent.includes('%')) {
-      text.textContent = `${warming ? 'Warming' : 'Loading'} ${label}…`;
+    if (warming && text && !text.textContent.includes('%')) {
+      text.textContent = `Warming ${label}…`;
     }
     if (hint && warming && norm.detail) hint.textContent = norm.detail;
   }
 
   function hideLoadModal() {
+    window.clearInterval(loadModalState.timer);
+    loadModalState.timer = 0;
     const modal = document.getElementById('chatLoadModal');
     if (!modal) return;
     modal.classList.remove('open');
@@ -1659,7 +1701,7 @@
 
     loadingCheckpoint = true;
     const label = model.label || model.id;
-    showLoadModal(label);
+    showLoadModal(label, '', modelVramNeedGb(model) || model.size_gb);
     setStatus(`Loading ${label}…`);
     renderAll();
     try {
@@ -1795,10 +1837,23 @@
     return typeof detail === 'string' ? detail : JSON.stringify(detail);
   }
 
+  let finishingDictation = false;
+
   async function sendMessage() {
     const input = document.getElementById('chatInput');
     const session = activeSession();
-    if (!input || !session || sending) return;
+    if (!input || !session || sending || finishingDictation) return;
+
+    // Stop the mic first and wait for its last words, so the whole spoken
+    // text is sent and nothing keeps typing into the box afterwards.
+    if (window.DFlashChatVoice?.isDictating?.()) {
+      finishingDictation = true;
+      try {
+        await window.DFlashChatVoice.finishDictation();
+      } finally {
+        finishingDictation = false;
+      }
+    }
 
     const text = String(input.value || '').trim();
     const attachments = pendingAttachments.slice();

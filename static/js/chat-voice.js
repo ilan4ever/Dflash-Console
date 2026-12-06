@@ -563,6 +563,22 @@
     });
   }
 
+  // Chat calls this before sending (and before the load pop-up): the mic must
+  // not keep writing into the box once the message is on its way.
+  async function finishDictation() {
+    if (recording) {
+      try { await stopRecording(); } catch (err) { setStatus(`Transcription failed: ${err.message || err}`); }
+      finally { sttReady = null; }
+    }
+    // Stopped already, but the last phrase may still be on its way.
+    while (dictation) await new Promise((r) => setTimeout(r, 50));
+  }
+
+  window.DFlashChatVoice = {
+    isDictating: () => Boolean(recording || dictation),
+    finishDictation,
+  };
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();
 })();
