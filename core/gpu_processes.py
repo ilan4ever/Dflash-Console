@@ -1005,7 +1005,9 @@ _RUNTIME_APP_RULES: list[tuple[str, str, str]] = [
     # OneVoice Speak installs its own F5-TTS and STT helpers under
     # Programs/OneVoiceSpeak and starts them from OneVoiceSpeak.exe. That is a
     # separate app from the main OneVoice server, so its badge says so.
-    ('onevoice', r'onevoicespeak|onevoice[-_ ]?speak|speak[-_ ]?onevoice', 'OneVoice Speak'),
+    # Its dev checkout on DEVELOPER is C:\dev\Echo-OneVoice (renamed from
+    # Speak-OneVoice on 7 Dec 2026; the app is now called OneVoice Echo).
+    ('onevoice', r'onevoicespeak|onevoice[-_ ]?speak|speak[-_ ]?onevoice|echo[-_ ]?onevoice|onevoice[-_ ]?echo', 'OneVoice Speak'),
     ('onevoice', r'onevoice|speak_stt|\\dev\\onevoice', 'OneVoice'),
     # Strata (github.com/Niko1221/Strata): strata.exe drives the graphics card
     # and starts the model Strata's own server hands it, strata-vision.exe is
