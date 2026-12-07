@@ -4,7 +4,7 @@ Apps often send the same ``X-DFlash-Client`` name (two OneVoice checkouts both
 say "OneVoice AI"), so the name alone cannot tell them apart.  For a loopback
 request the TCP table names the process that owns the client end of the
 connection; its executable path or command line usually sits in a project
-folder such as ``C:\\dev\\OneVoice-AI-NEW``, which tells the copies apart.
+folder such as ``C:\\dev\\OneVoice-AI``, which tells the copies apart.
 
 Windows only for now (other platforms return an empty identity).  Never raises.
 """

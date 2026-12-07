@@ -2020,9 +2020,9 @@ def test_kill_external_pid_falls_back_to_wmi_terminate(monkeypatch):
 def test_onevoice_named_processes_show_their_role():
     # OneVoice runs each small model as "<Role>-OneVoice-AI.exe" (its onevoice/process_names.py).
     for exe, label in (
-        (r'C:\dev\OneVoice-AI-NEW\runtime\python\STT-OneVoice-AI.exe', 'STT OneVoice AI'),
-        (r'C:\dev\OneVoice-AI-NEW\engines\f5-tts\runtime\python\TTS-OneVoice-AI.exe', 'TTS OneVoice AI'),
-        (r'C:\dev\OneVoice-AI-NEW\runtime\llama-cpp\Memory-Embed-OneVoice-AI.exe', 'Memory Embed OneVoice AI'),
+        (r'C:\dev\OneVoice-AI\runtime\python\STT-OneVoice-AI.exe', 'STT OneVoice AI'),
+        (r'C:\dev\OneVoice-AI\engines\f5-tts\runtime\python\TTS-OneVoice-AI.exe', 'TTS OneVoice AI'),
+        (r'C:\dev\OneVoice-AI\runtime\llama-cpp\Memory-Embed-OneVoice-AI.exe', 'Memory Embed OneVoice AI'),
     ):
         key, shown, _role = _onevoice_component_identity(process_name=exe, command_line=f'{exe} -u x.py')
         assert shown == label

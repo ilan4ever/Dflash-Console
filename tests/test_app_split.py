@@ -6,7 +6,7 @@ from core import app_usage, caller_process, claude_code_usage
 
 
 def test_project_from_text():
-    assert caller_process.project_from_text(r'C:\dev\OneVoice-AI-NEW\runtime\python\x.exe') == 'OneVoice-AI-NEW'
+    assert caller_process.project_from_text(r'C:\dev\OneVoice-AI\runtime\python\x.exe') == 'OneVoice-AI'
     assert caller_process.project_from_text('', '"c:/dev/AI-Fierwall/app.py" --port 1') == 'AI-Fierwall'
     assert caller_process.project_from_text(r'C:\Windows\python.exe') == ''
 
@@ -22,15 +22,15 @@ def test_caller_identity_ignores_remote_requests():
 def test_same_name_from_two_projects_gets_two_cards(monkeypatch):
     rows = [
         {'app': 'OneVoice AI', 'source': 'OneVoice', 'route': 'local', 'total_tokens': 10, 'ts': 1},
-        {'app': 'OneVoice AI', 'source': 'OneVoice-AI-NEW', 'route': 'local', 'total_tokens': 20, 'ts': 2},
+        {'app': 'OneVoice AI', 'source': 'OneVoice-AI', 'route': 'local', 'total_tokens': 20, 'ts': 2},
         {'app': 'Strata', 'source': 'Strata', 'route': 'local', 'total_tokens': 5, 'ts': 3},
     ]
     monkeypatch.setattr('core.usage_log.iter_usage_rows', lambda since=None: iter(rows))
     monkeypatch.setattr('core.harness_usage.default_roots', list)
     monkeypatch.setattr('core.claude_code_usage.default_roots', list)
     names = {r['app']: r for r in app_usage.build_all(0)['apps']}
-    assert set(names) == {'OneVoice AI (OneVoice)', 'OneVoice AI (OneVoice-AI-NEW)', 'Strata'}
-    assert names['OneVoice AI (OneVoice-AI-NEW)']['project'] == 'OneVoice-AI-NEW'
+    assert set(names) == {'OneVoice AI (OneVoice)', 'OneVoice AI (OneVoice-AI)', 'Strata'}
+    assert names['OneVoice AI (OneVoice-AI)']['project'] == 'OneVoice-AI'
 
 
 def test_claude_surface_names(monkeypatch):
