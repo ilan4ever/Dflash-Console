@@ -269,6 +269,12 @@ async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
     _start_parent_watchdog()
     _start_listener_watchdog()
     try:
+        from core.node_borrow import start_poller
+
+        start_poller()
+    except Exception:
+        pass
+    try:
         yield
     finally:
         try:
@@ -1927,84 +1933,45 @@ def remote_node_health(node_id: str) -> dict[str, Any]:
     return {'success': True, 'node_id': node_id, **health}
 
 
-@app.post('/api/nodes/{node_id}/v1/chat/completions')
-async def proxy_remote_node_chat(node_id: str, request: Request):
-    import json
-    import urllib.error
+@app.get('/api/nodes/report')
+def remote_nodes_report() -> dict[str, Any]:
+    """Per node: online, GPUs, loaded models, OneVoice busy/idle, queue, today's jobs (docs/API.md)."""
+    from core.node_borrow import nodes_report
 
-    from core.chat_proxy import open_upstream_chat_stream, upstream_chat_completion, wants_stream
-    from core.remote_nodes import _node_headers, get_remote_node, resolve_node_chat_target
+    return nodes_report()
+
+
+@app.get('/api/nodes/{node_id}/health')
+def remote_node_cached_health(node_id: str, fresh: bool = Query(default=False)) -> dict[str, Any]:
+    """Fast node health for agent loops: the poller's cached state (``fresh=1`` checks now)."""
+    from core.node_borrow import node_report, refresh_node
+    from core.remote_nodes import get_remote_node
 
     node = get_remote_node(node_id)
     if not node:
         raise HTTPException(status_code=404, detail='node not found')
-    if node.get('enabled') is False:
-        raise HTTPException(status_code=400, detail='node is disabled')
+    if fresh and node.get('enabled') is not False:
+        refresh_node(node)
+    return {'success': True, **node_report(node)}
+
+
+@app.get('/api/nodes/{node_id}/v1/models')
+def remote_node_models(node_id: str) -> dict[str, Any]:
+    from core.node_borrow import node_models
+    from core.remote_nodes import get_remote_node
+
+    if not get_remote_node(node_id):
+        raise HTTPException(status_code=404, detail='node not found')
+    return node_models(node_id)
+
+
+@app.post('/api/nodes/{node_id}/v1/chat/completions')
+async def proxy_remote_node_chat(node_id: str, request: Request):
+    """Chat on a node's GPU, the node's own apps first (core/node_borrow.py)."""
+    from core.node_borrow import borrow_chat
 
     raw = await request.body()
-    content_type = request.headers.get('content-type') or 'application/json'
-    try:
-        url, remote_server_id = resolve_node_chat_target(node)
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode('utf-8', errors='replace')
-        raise HTTPException(status_code=502, detail=detail or f'Remote node server list returned HTTP {exc.code}') from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f'Could not inspect remote node engines: {exc}') from exc
-    if not url or not remote_server_id:
-        raise HTTPException(status_code=409, detail='Remote node has no loaded model ready for chat')
-    headers = _node_headers(node)
-
-    if wants_stream(raw):
-        try:
-            media_type, chunks, close_upstream = await open_upstream_chat_stream(
-                url,
-                raw,
-                content_type=content_type,
-                server_id=f'node:{node_id}',
-                extra_headers=headers,
-            )
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode('utf-8', errors='replace')
-            raise HTTPException(status_code=exc.code, detail=detail) from exc
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-        async def stream_body():
-            try:
-                async for chunk in chunks:
-                    if await request.is_disconnected():
-                        break
-                    yield chunk
-            finally:
-                if close_upstream:
-                    try:
-                        close_upstream()
-                    except Exception:
-                        pass
-
-        return StreamingResponse(
-            stream_body(),
-            media_type=media_type,
-            headers={
-                'Cache-Control': 'no-cache',
-                'X-Accel-Buffering': 'no',
-                'Connection': 'keep-alive',
-            },
-        )
-
-    try:
-        status, payload = upstream_chat_completion(
-            url,
-            raw,
-            content_type=content_type,
-            extra_headers=headers,
-            server_id=f'node:{node_id}',
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    if status >= 400:
-        raise HTTPException(status_code=status, detail=payload)
-    return JSONResponse(content=payload, status_code=status)
+    return await borrow_chat(node_id, raw, request=request)
 
 
 @app.get('/api/hardware/fit-budget')
