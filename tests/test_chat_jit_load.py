@@ -218,3 +218,35 @@ def test_ensure_ready_reuses_checkpoint_loaded_on_other_engine(monkeypatch):
     assert live['status'] == 'loaded'
     assert server['api_url'] == other['api_url']
     assert active_calls == [(other['id'], 'OneVoice')]
+
+
+def _usage_rows():
+    import json
+
+    import core.usage_log
+
+    path = core.usage_log.LOG_PATH
+    return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()] if path.exists() else []
+
+
+def test_engine_route_logs_tokens_once(client, monkeypatch):
+    server = _idle_server()
+    loaded = {'status': 'loaded', 'loaded_models': ['gemma-4-12b-it-qat'], 'model_id': 'gemma-4-12b-it-qat',
+              'active_model_id': 'gemma-4-12b-it-qat', 'ready_for_chat': True}
+    monkeypatch.setattr('api.app.load_config', lambda: {'servers': [server]})
+    monkeypatch.setattr('api.app._require_server', lambda cfg, sid: server)
+    monkeypatch.setattr('api.app._ensure_server_ready_for_chat', lambda *a, **k: loaded)
+    reply = {'choices': [{'message': {'content': 'ok'}}],
+             'timings': {'prompt_n': 12, 'predicted_n': 3, 'cache_n': 100}}
+    body = {'messages': [{'role': 'user', 'content': 'hi'}], 'stream': False}
+    with patch('core.chat_proxy.upstream_chat_completion', return_value=(200, reply)):
+        assert client.post('/api/servers/gemma-12b-ar/v1/chat/completions', json=body,
+                           headers={'X-DFlash-Client': 'OneVoice AI'}).status_code == 200
+        # Already logged by the gateway: not logged again.
+        assert client.post('/api/servers/gemma-12b-ar/v1/chat/completions', json=body,
+                           headers={'X-DFlash-Client': 'OneVoice AI', 'X-DFlash-Usage-Logged': '1'}).status_code == 200
+    rows = _usage_rows()
+    assert len(rows) == 1
+    assert rows[0]['app'] == 'OneVoice AI'
+    assert rows[0]['route'] == 'local'
+    assert (rows[0]['prompt_tokens'], rows[0]['cached_tokens'], rows[0]['completion_tokens']) == (112, 100, 3)

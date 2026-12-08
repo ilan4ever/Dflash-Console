@@ -282,6 +282,16 @@ def test_classify_onevoice_speak_helpers():
     assert (source, label) == ('onevoice', 'OneVoice Speak')
 
 
+def test_classify_onevoice_echo_dev_checkout():
+    # 7 Dec 2026: the dev folder Echo-OneVoice became Echo-OneVoice.
+    source, label = _classify_app(
+        process_name='python.exe',
+        command_line=r'python.exe -u C:\dev\Echo-OneVoice\tools\stt\speak_stt.py',
+        parent_name='electron.exe',
+    )
+    assert (source, label) == ('onevoice', 'OneVoice Speak')
+
+
 def test_owner_labels_name_onevoice_speak_f5_tts():
     card = _apply_owner_labels(
         {'process_name': 'python.exe'},
@@ -305,7 +315,7 @@ def test_onevoice_component_identity_distinguishes_gpu_workers():
     ) == ('onevoice.hermes_stt', 'OneVoice Hermes STT', 'hermes_stt')
     assert _onevoice_component_identity(
         process_name='python.exe',
-        command_line=r'python.exe C:\dev\Speak-OneVoice\tools\stt\speak_stt.py',
+        command_line=r'python.exe C:\dev\Echo-OneVoice\tools\stt\speak_stt.py',
     ) == ('onevoice.speak_stt', 'OneVoice Speak STT', 'speak_stt')
     assert _onevoice_component_identity(
         process_name='python.exe',
@@ -548,17 +558,17 @@ def test_resolve_external_model_name_speak_stt_websocket_ready(monkeypatch):
 def test_speak_stt_log_paths_prefers_script_tree():
     command_line = (
         r'C:\Users\me\AppData\Roaming\onevoice-speak-dev\models\stt\runtime\.venv\Scripts\python.exe -u '
-        r'C:\dev\Speak-OneVoice\tools\stt\speak_stt.py'
+        r'C:\dev\Echo-OneVoice\tools\stt\speak_stt.py'
     )
     paths = _speak_stt_log_paths(command_line)
-    assert 'Speak-OneVoice' in str(paths[0])
+    assert 'Echo-OneVoice' in str(paths[0])
     assert str(paths[0]).endswith(r'tools\logs\speak_stt.debug.log')
     assert any('OneVoiceSpeak' in str(path) for path in paths)
 
 
 def test_read_speak_stt_active_model_uses_dev_log(tmp_path):
     gpu_processes._STT_MODEL_CACHE.clear()
-    tools = tmp_path / 'Speak-OneVoice' / 'tools'
+    tools = tmp_path / 'Echo-OneVoice' / 'tools'
     stt_dir = tools / 'stt'
     stt_dir.mkdir(parents=True)
     (stt_dir / 'speak_stt.py').write_text('', encoding='utf-8')
@@ -640,7 +650,7 @@ def test_build_external_card_app_worker_ready_when_probe_times_out(monkeypatch):
 
 def test_build_external_card_speak_stt_loading_with_named_log(tmp_path, monkeypatch):
     gpu_processes._STT_MODEL_CACHE.clear()
-    tools = tmp_path / 'Speak-OneVoice' / 'tools'
+    tools = tmp_path / 'Echo-OneVoice' / 'tools'
     stt_dir = tools / 'stt'
     stt_dir.mkdir(parents=True)
     (stt_dir / 'speak_stt.py').write_text('', encoding='utf-8')
@@ -830,7 +840,7 @@ def test_build_external_card_speak_stt_ready_via_websocket(monkeypatch):
 
 def test_build_external_card_speak_stt_ready_ignores_stale_boot_log(tmp_path, monkeypatch):
     gpu_processes._STT_MODEL_CACHE.clear()
-    tools = tmp_path / 'Speak-OneVoice' / 'tools'
+    tools = tmp_path / 'Echo-OneVoice' / 'tools'
     stt_dir = tools / 'stt'
     stt_dir.mkdir(parents=True)
     (stt_dir / 'speak_stt.py').write_text('', encoding='utf-8')
@@ -1198,7 +1208,7 @@ def test_unload_external_kills_live_stt_when_card_pid_is_stale(monkeypatch):
         lambda _pids: {
             34460: {
                 'process_name': 'python.exe',
-                'command_line': r'python.exe C:\dev\Speak-OneVoice\tools\stt\speak_stt.py',
+                'command_line': r'python.exe C:\dev\Echo-OneVoice\tools\stt\speak_stt.py',
             },
         },
     )
@@ -1595,7 +1605,7 @@ def test_discover_speak_stt_listener_cards_skips_idle_server(monkeypatch):
         lambda pids: {
             2711: {
                 'process_name': 'python.exe',
-                'command_line': r'python.exe -u C:\dev\Speak-OneVoice\tools\stt\speak_stt.py',
+                'command_line': r'python.exe -u C:\dev\Echo-OneVoice\tools\stt\speak_stt.py',
                 'parent_process_name': 'OneVoiceSpeak.exe',
             }
         },
@@ -1623,7 +1633,7 @@ def test_discover_speak_stt_listener_cards(monkeypatch):
         lambda pids: {
             2711: {
                 'process_name': 'python.exe',
-                'command_line': r'python.exe -u C:\dev\Speak-OneVoice\tools\stt\speak_stt.py',
+                'command_line': r'python.exe -u C:\dev\Echo-OneVoice\tools\stt\speak_stt.py',
                 'parent_process_name': 'OneVoiceSpeak.exe',
             }
         },
@@ -2020,10 +2030,43 @@ def test_kill_external_pid_falls_back_to_wmi_terminate(monkeypatch):
 def test_onevoice_named_processes_show_their_role():
     # OneVoice runs each small model as "<Role>-OneVoice-AI.exe" (its onevoice/process_names.py).
     for exe, label in (
-        (r'C:\dev\OneVoice-AI-NEW\runtime\python\STT-OneVoice-AI.exe', 'STT OneVoice AI'),
-        (r'C:\dev\OneVoice-AI-NEW\engines\f5-tts\runtime\python\TTS-OneVoice-AI.exe', 'TTS OneVoice AI'),
-        (r'C:\dev\OneVoice-AI-NEW\runtime\llama-cpp\Memory-Embed-OneVoice-AI.exe', 'Memory Embed OneVoice AI'),
+        (r'C:\dev\OneVoice-AI\runtime\python\STT-OneVoice-AI.exe', 'STT OneVoice AI'),
+        (r'C:\dev\OneVoice-AI\engines\f5-tts\runtime\python\TTS-OneVoice-AI.exe', 'TTS OneVoice AI'),
+        (r'C:\dev\OneVoice-AI\runtime\llama-cpp\Memory-Embed-OneVoice-AI.exe', 'Memory Embed OneVoice AI'),
     ):
         key, shown, _role = _onevoice_component_identity(process_name=exe, command_line=f'{exe} -u x.py')
         assert shown == label
         assert key.startswith('onevoice.')
+
+
+def test_stt_probe_uses_echo_http_api_once_a_minute(monkeypatch):
+    """The probe must never open Echo's speak_stt WebSocket (it disturbed dictation)."""
+    import io
+    import socket as socket_mod
+
+    calls = []
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        calls.append(req.full_url)
+        return _Resp(b'{"success":true,"data":{"active":true,"starting":false,"model":"small.en"}}')
+
+    def no_socket(*_args, **_kwargs):
+        raise AssertionError('probe must not open a socket to speak_stt')
+
+    monkeypatch.setattr(gpu_processes, '_echo_api_token', lambda: 'tok')
+    monkeypatch.setattr(gpu_processes.urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setattr(socket_mod, 'create_connection', no_socket)
+    monkeypatch.setattr(gpu_processes, '_STT_STATUS_CACHE', {})
+
+    first = gpu_processes._probe_onevoice_stt_status('127.0.0.1', 2711)
+    second = gpu_processes._probe_onevoice_stt_status('127.0.0.1', 2711)
+    assert first == second
+    assert first['model'] == 'small.en' and first['model_loaded'] is True
+    assert calls == ['http://127.0.0.1:3737/api/v2/dictation/status']

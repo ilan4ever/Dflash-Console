@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from typing import Any
 
 CLIENT_HEADER = 'x-dflash-client'
@@ -262,6 +263,15 @@ _ACTIVE_CLIENT_BY_SERVER: dict[str, str] = {}
 _ACTIVE_CLIENT_REFCOUNT: dict[str, dict[str, int]] = {}
 _ACTIVE_COMPONENT_BY_SERVER: dict[str, dict[str, str]] = {}
 _ACTIVE_COMPONENT_REFCOUNT: dict[str, dict[str, dict[str, Any]]] = {}
+# server id -> {client label: last time it started or finished a request}
+_RECENT_CLIENT_AT: dict[str, dict[str, float]] = {}
+# Engine cards keep an app's label this long after its last request.
+RECENT_CLIENT_SECONDS = 120.0
+
+
+def _touch_recent_client(sid: str, label: str, now: float | None = None) -> None:
+    """Caller holds ``_ACTIVE_CLIENT_LOCK``."""
+    _RECENT_CLIENT_AT.setdefault(sid, {})[label] = time.time() if now is None else now
 
 
 def set_active_client_label(server_id: str, label: str) -> bool:
@@ -274,6 +284,7 @@ def set_active_client_label(server_id: str, label: str) -> bool:
     if not sid or not text:
         return False
     with _ACTIVE_CLIENT_LOCK:
+        _touch_recent_client(sid, text)
         if _ACTIVE_CLIENT_BY_SERVER.get(sid) == text:
             return False
         _ACTIVE_CLIENT_BY_SERVER[sid] = text
@@ -431,6 +442,7 @@ def begin_active_client(server_id: str, label: str) -> bool:
         counts = _ACTIVE_CLIENT_REFCOUNT.setdefault(sid, {})
         prev = int(counts.get(text) or 0)
         counts[text] = prev + 1
+        _touch_recent_client(sid, text)
         if prev <= 0:
             changed = True
         if _ACTIVE_CLIENT_BY_SERVER.get(sid) != text:
@@ -458,6 +470,7 @@ def end_active_client(server_id: str, label: str) -> bool:
         prev = int(counts.get(text) or 0)
         if prev <= 0:
             return False
+        _touch_recent_client(sid, text)
         if prev == 1:
             counts.pop(text, None)
             if not counts:
@@ -494,6 +507,7 @@ def clear_active_clients(server_id: str) -> None:
         _ACTIVE_CLIENT_REFCOUNT.pop(sid, None)
         _ACTIVE_COMPONENT_BY_SERVER.pop(sid, None)
         _ACTIVE_COMPONENT_REFCOUNT.pop(sid, None)
+        _RECENT_CLIENT_AT.pop(sid, None)
 
 
 def resolve_active_clients(server_id: str, stored_loaded_by: Any = None) -> list[str]:
@@ -514,3 +528,39 @@ def resolve_engine_client_label(server_id: str, stored_loaded_by: Any = None) ->
     if last:
         return display_loaded_by_label(last)
     return display_loaded_by_label(stored_loaded_by)
+
+
+def engine_client_badges(
+    server_id: str,
+    stored_loaded_by: Any = None,
+    *,
+    now: float | None = None,
+    window: float = RECENT_CLIENT_SECONDS,
+) -> list[dict[str, Any]]:
+    """App labels for an engine card, newest first.
+
+    Apps with a request running now are ``active``.  Apps whose last request
+    ended within *window* seconds stay as ``recent``.  When neither exists the
+    card keeps one label: the last app that used the engine, else the one that
+    loaded it.
+    """
+    sid = str(server_id or '').strip()
+    stamp = time.time() if now is None else now
+    with _ACTIVE_CLIENT_LOCK:
+        counts = dict(_ACTIVE_CLIENT_REFCOUNT.get(sid) or {})
+        seen_at = dict(_RECENT_CLIENT_AT.get(sid) or {})
+        last = str(_ACTIVE_CLIENT_BY_SERVER.get(sid) or '').strip()
+    badges: dict[str, dict[str, Any]] = {}
+    for label, count in counts.items():
+        if int(count or 0) > 0:
+            badges[label] = {'label': display_loaded_by_label(label), 'active': True,
+                             'last_used': seen_at.get(label, stamp)}
+    for label, at in seen_at.items():
+        if label not in badges and stamp - at <= window:
+            badges[label] = {'label': display_loaded_by_label(label), 'active': False, 'last_used': at}
+    if not badges:
+        fallback = last or str(stored_loaded_by or '').strip()
+        if fallback:
+            badges[fallback] = {'label': display_loaded_by_label(fallback), 'active': False,
+                                'last_used': seen_at.get(fallback)}
+    return sorted(badges.values(), key=lambda b: (not b['active'], -(b['last_used'] or 0)))

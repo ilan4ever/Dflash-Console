@@ -33,7 +33,7 @@ from pathlib import Path
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 CONSOLE_ROOT = Path(r"C:\dev\Dflash-Console")
-ONEVOICE_ROOT = Path(r"C:\dev\OneVoice-AI-NEW\legacy")  # its memory\users is a junction into data\users
+ONEVOICE_ROOT = Path(r"C:\dev\OneVoice-AI\legacy")  # its memory\users is a junction into data\users
 DEFAULT_SERVER_ID = "gemma-31b-it-quant-dflash"
 DEFAULT_TEST_PORT = 8199
 GiB = 1024 ** 3

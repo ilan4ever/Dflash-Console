@@ -61,3 +61,11 @@ def _isolate_hf_download_state(tmp_path, monkeypatch):
     with hf._jobs_lock:
         hf._download_jobs.clear()
     hf._cleared_ids.clear()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_usage_log(tmp_path, monkeypatch):
+    """Chats sent in tests must not land in the real logs/usage.jsonl."""
+    import core.usage_log
+
+    monkeypatch.setattr(core.usage_log, 'LOG_PATH', tmp_path / 'usage.jsonl')

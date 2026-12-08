@@ -4,6 +4,9 @@
   const STORAGE_KEY = 'dflashConsole.chatSessions';
   const ACTIVE_KEY = 'dflashConsole.chatActiveId';
   const CHECKPOINT_KEY = 'dflashConsole.chatCheckpointKey';
+  // The model the user picked in Chat. Written only by a real choice, so a
+  // fallback (list not ready, filter changed) never replaces it.
+  const PREFERRED_KEY = 'dflashConsole.chatPreferredModel';
 
   let sessions = [];
   let activeId = localStorage.getItem(ACTIVE_KEY) || '';
@@ -634,6 +637,7 @@
   }
 
   function noteCatalogResult() {
+    if (catalogLoaded) document.body.dataset.chatCatalog = 'ready';
     if (catalogModels.length) {
       catalogRetryAttempt = 0;
       if (catalogRetryTimer) {
@@ -645,11 +649,33 @@
     }
   }
 
-  function applyServersData(serversData) {
-    allServers = (serversData.servers || []).filter((s) => s.enabled !== false);
-    if (!allServers.length) {
-      allServers = (serversData.all_servers || []).filter((s) => s.enabled !== false);
+  // Live engine status arrives from several requests that can finish out of
+  // order. Each one takes a ticket when it starts; an older answer never
+  // overwrites a newer one (that made Chat flip Loaded / Not loaded).
+  let serversTicket = 0;
+  let serversAppliedTicket = 0;
+  let haveLiveServers = false;
+
+  function takeServersTicket() {
+    serversTicket += 1;
+    return serversTicket;
+  }
+
+  function applyServersData(serversData, { ticket = 0, profilesOnly = false } = {}) {
+    if (!profilesOnly) {
+      if (ticket && ticket < serversAppliedTicket) return false;
+      if (ticket) serversAppliedTicket = ticket;
     }
+    let nextServers = (serversData.servers || []).filter((s) => s.enabled !== false);
+    if (!nextServers.length) {
+      nextServers = (serversData.all_servers || []).filter((s) => s.enabled !== false);
+    }
+    if (profilesOnly && haveLiveServers) {
+      // Profiles carry no load status: keep what the last live answer said.
+      nextServers = nextServers.map((s) => (serverById.has(s.id) ? { ...s, ...serverById.get(s.id) } : s));
+    }
+    if (!profilesOnly) haveLiveServers = true;
+    allServers = nextServers;
     serverById = new Map(allServers.map((s) => [s.id, s]));
     if (typeof serversData?.pipeline_standby === 'boolean') {
       pipelineStandby = serversData.pipeline_standby;
@@ -657,6 +683,7 @@
       pipelineStandby = !allServers.some((s) => s.engine_on === true);
     }
     renderStandbyBanner();
+    return true;
   }
 
   function renderStandbyBanner() {
@@ -700,7 +727,7 @@
         api(modelsPath, { timeoutMs: loadEngine === 'vllm' || loadEngine === 'transformers' ? 60000 : 15000 }),
       ]);
       if (gen !== catalogRefreshGen) return;
-      applyServersData(profilesData);
+      applyServersData(profilesData, { profilesOnly: true });
       catalogModels = (quickModelsData.models || [])
         .filter((m) => (m.path || m.server_id || m.id) && isChatModel(m) && !isAcceleratorOnlyModel(m));
       catalogModels = appendLoadedChatModels(catalogModels);
@@ -726,12 +753,13 @@
     }
 
     try {
+      const serversTicketNow = takeServersTicket();
       const [serversData, modelsData] = await Promise.all([
         api('/api/servers?include_external=0', { timeoutMs: 15000 }),
         api('/api/models', { timeoutMs: 30000 }),
       ]);
       if (gen !== catalogRefreshGen) return;
-      applyServersData(serversData);
+      applyServersData(serversData, { ticket: serversTicketNow });
       const nextModels = (modelsData.models || [])
         .filter((m) => (m.path || m.server_id || m.id) && isChatModel(m) && !isAcceleratorOnlyModel(m));
       const mergedModels = appendLoadedChatModels(nextModels);
@@ -757,11 +785,12 @@
 
   async function refreshStatus({ fresh = false } = {}) {
     try {
+      const ticket = takeServersTicket();
       const serversData = await api(
         `/api/servers?include_external=0${fresh ? '&fresh=1' : ''}`,
         { timeoutMs: fresh ? 30000 : 15000 },
       );
-      applyServersData(serversData);
+      if (!applyServersData(serversData, { ticket })) return;
       catalogModels = appendLoadedChatModels(catalogModels);
       renderEnginePicker();
       renderCheckpointPicker();
@@ -813,6 +842,17 @@
     const visibleModels = selectedSource
       ? engineModels.filter((m) => String(window.DFlashModelGroups?.sourceIdFor?.(m) || '').trim().toLowerCase() === sourceKey)
       : engineModels;
+    const visibleKeys = new Set(visibleModels.map((m) => modelCatalogKey(m)));
+    const preferred = readPreferredModel();
+    // A model on this PC's GPU beats a cloud model (cloud always counts as loaded).
+    const loadedVisible = visibleModels.find((m) => !isCloudCatalogModel(m) && modelLoadState(m) === 'loaded')
+      || visibleModels.find((m) => modelLoadState(m) === 'loaded');
+    // The remembered choice wins; then what was shown; then a loaded model; then the first.
+    const want = (preferred && visibleKeys.has(preferred) && preferred)
+      || (prev && visibleKeys.has(prev) && prev)
+      || (loadedVisible && modelCatalogKey(loadedVisible))
+      || (visibleModels[0] && modelCatalogKey(visibleModels[0]))
+      || '';
     if (window.DFlashModelGroups?.renderGroupedSelectOptions) {
       pick.innerHTML = window.DFlashModelGroups.renderGroupedSelectOptions(visibleModels, {
         catalogKey: modelCatalogKey,
@@ -824,7 +864,7 @@
         },
         optionClass: (model) => (modelLoadState(model) === 'loaded' ? 'is-loaded' : ''),
         placeholder: 'Select model…',
-        selectedKey: prev,
+        selectedKey: want,
       });
     } else {
       const sorted = window.DFlashModelGroups?.sortModels?.(visibleModels, {
@@ -833,7 +873,7 @@
       const options = ['<option value="">Select model…</option>'];
       for (const model of sorted) {
         const key = modelCatalogKey(model);
-        const selected = key === prev ? ' selected' : '';
+        const selected = key === want ? ' selected' : '';
         const state = modelLoadState(model);
         const suffix = state === 'loaded' ? ' · Loaded' : state === 'loading' ? ' · Loading…' : '';
         options.push(
@@ -844,15 +884,10 @@
     }
     window.DFlashSelectTheme?.syncSelect?.(pick);
 
-    if (prev && visibleModels.some((m) => modelCatalogKey(m) === prev)) {
-      pick.value = prev;
-      selectedCheckpointKey = prev;
-    } else if (selectedCheckpointKey && visibleModels.some((m) => modelCatalogKey(m) === selectedCheckpointKey)) {
-      pick.value = selectedCheckpointKey;
-    } else if (visibleModels[0]) {
-      selectedCheckpointKey = modelCatalogKey(visibleModels[0]);
-      pick.value = selectedCheckpointKey;
-      persist();
+    if (want) {
+      pick.value = want;
+      selectedCheckpointKey = want;
+      window.DFlashSelectTheme?.syncSelect?.(pick);
     }
   }
 
@@ -1039,6 +1074,12 @@
     });
   }
 
+  const SPEAK_BUTTON = '<button type="button" class="df-chat-speak-btn" data-chat-speak title="Listen" aria-label="Read this message aloud">'
+    + '<svg class="df-ico" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">'
+    + '<path d="M4 9.2h3.2L12 5v14l-4.8-4.2H4a1 1 0 0 1-1-1v-3.6a1 1 0 0 1 1-1z" fill="url(#dfIcoSpeaker)"/>'
+    + '<path class="df-wave" d="M15.5 9a4.2 4.2 0 0 1 0 6" fill="none" stroke="url(#dfIcoSpeaker)" stroke-width="2" stroke-linecap="round"/>'
+    + '<path class="df-wave" d="M18.3 6.3a8 8 0 0 1 0 11.4" fill="none" stroke="url(#dfIcoSpeaker)" stroke-width="2" stroke-linecap="round"/></svg></button>';
+
   function renderMessages() {
     const box = document.getElementById('chatMessages');
     const welcome = document.getElementById('chatWelcome');
@@ -1060,7 +1101,7 @@
         : '';
       const pendingClass = msg.pending ? ' is-generating' : '';
       return `<article class="df-chat-msg df-chat-msg-${role}${pendingClass}" data-msg-idx="${idx}"${msg.pending ? ' aria-live="polite"' : ''}>
-        <div class="df-chat-msg-label">${role === 'user' ? 'You' : 'Assistant'}</div>
+        <div class="df-chat-msg-label"><span>${role === 'user' ? 'You' : 'Assistant'}</span>${msg.pending ? '' : SPEAK_BUTTON}</div>
         <div class="df-chat-bubble">${body}${pending}${stats}</div>
       </article>`;
     }).join('');
@@ -1174,7 +1215,8 @@
 
     if (!playgroundChatAllowed()) {
       if (input) {
-        input.disabled = true;
+        // Typing and dictation work without a model; only Send waits for one.
+        input.disabled = false;
         input.placeholder = ENGINE_STANDBY_MSG;
       }
       if (sendBtn) sendBtn.disabled = true;
@@ -1199,7 +1241,9 @@
       && !loadingCheckpoint;
 
     if (input) {
-      input.disabled = !ready;
+      // Always editable: dictated or typed text can be fixed before a model is
+      // loaded. Send stays disabled until one is ready.
+      input.disabled = false;
       if (loadingCheckpoint) input.placeholder = 'Loading model…';
       else if (!ready) input.placeholder = 'Load a model above to start chatting…';
       else if (sending) input.placeholder = 'Waiting for reply…';
@@ -1219,11 +1263,18 @@
           : 'Message the model… (Enter to send, Shift+Enter for newline)';
       }
     }
-    if (sendBtn) sendBtn.disabled = !ready || (!String(input?.value || '').trim() && !pendingAttachments.length);
+    const hasDraft = !!String(input?.value || '').trim() || pendingAttachments.length > 0;
+    // Send also works before the model is loaded: it asks to load it first.
+    const canSendAfterLoad = !!selectedModel && selectedState !== 'loading' && !sending && !loadingCheckpoint;
+    if (sendBtn) {
+      sendBtn.disabled = !hasDraft || !(ready || canSendAfterLoad);
+      sendBtn.title = ready && selectedState === 'loaded' ? 'Send (Enter)' : 'Load the model and send (Enter)';
+    }
+    renderNoModelNote(selectedModel, selectedState);
     if (loadBtn) {
       const usingChat = selectedState === 'loaded';
       loadBtn.textContent = usingChat
-        ? 'Using chat'
+        ? '✓ Loaded'
         : selectedState === 'loading' || loadingCheckpoint
           ? 'Loading…'
           : 'Load';
@@ -1238,6 +1289,96 @@
         ? 'Attach images or text files'
         : 'Text files only — this model does not support image input';
     }
+  }
+
+  function renderNoModelNote(model, state) {
+    const note = document.getElementById('chatNoModelNote');
+    const composer = document.querySelector('.lm-view[data-view="chat"] .df-chat-composer');
+    const idle = playgroundChatAllowed() && state !== 'loaded' && !loadingCheckpoint && state !== 'loading';
+    composer?.classList.toggle('is-idle', idle);
+    if (!note) return;
+    note.hidden = !idle;
+    if (!idle) return;
+    const name = model ? checkpointLabel(model) : '';
+    note.innerHTML = name
+      ? `<span class="df-chat-note-dot" aria-hidden="true"></span><span><strong>${escapeHtml(name)} isn't loaded.</strong> Press <em>Load</em> above, or just send — Chat will ask to load it first.</span>`
+      : '<span class="df-chat-note-dot" aria-hidden="true"></span><span><strong>No model loaded.</strong> Pick a model above to start chatting.</span>';
+  }
+
+  /** GPU memory the model needs (GB), from the library's estimate or file size. */
+  function modelVramNeedGb(model) {
+    const est = Number(model?.estimated_vram_mb) || 0;
+    if (est > 0) return est / 1024;
+    const size = Number(model?.size_gb) || (Number(model?.size_bytes) || 0) / 1024 ** 3;
+    return size > 0 ? size + 1 : 0;
+  }
+
+  function chatConfirm({ title, body, confirmLabel }) {
+    return new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'df-voice-modal df-chat-confirm';
+      wrap.innerHTML = `<div class="df-voice-modal-card" role="dialog" aria-modal="true">
+        <h3></h3><div class="df-voice-modal-body"></div>
+        <div class="df-voice-modal-actions">
+          <button type="button" class="lm-btn" data-answer="no">Cancel</button>
+          <button type="button" class="lm-btn primary df-voice-primary" data-answer="yes"></button>
+        </div></div>`;
+      wrap.querySelector('h3').textContent = title;
+      wrap.querySelector('.df-voice-modal-body').innerHTML = body;
+      wrap.querySelector('[data-answer="yes"]').textContent = confirmLabel;
+      const close = (value) => { wrap.remove(); resolve(value); };
+      wrap.querySelectorAll('[data-answer]').forEach((btn) => {
+        btn.addEventListener('click', () => close(btn.dataset.answer === 'yes'));
+      });
+      wrap.addEventListener('click', (event) => { if (event.target === wrap) close(false); });
+      wrap.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(false); });
+      document.body.appendChild(wrap);
+      wrap.querySelector('[data-answer="yes"]')?.focus();
+    });
+  }
+
+  let confirmingLoad = false;
+
+  /** Warn when loading would swap out a model another app may be using. */
+  function replaceNote(model) {
+    const serverId = String(model?.server_id || model?.bound_profile_id || '').trim();
+    const server = serverId ? serverById.get(serverId) : null;
+    const others = Array.isArray(server?.loaded_models) ? server.loaded_models.filter(Boolean) : [];
+    if (!server || server.status !== 'loaded' || !others.length) return '';
+    return `<p class="df-chat-confirm-fit warn">This replaces <strong>${escapeHtml(others.join(', '))}</strong> on the ${escapeHtml(server.label || server.id)} engine. Other apps using it will lose it.</p>`;
+  }
+
+  /** Ask before loading the selected model for a message; shows GPU room. */
+  async function confirmLoadForSend(model) {
+    const name = checkpointLabel(model);
+    const need = modelVramNeedGb(model);
+    let gpus = [];
+    try {
+      const resp = await fetch('/api/gpu-devices', { cache: 'no-store' });
+      const data = await resp.json();
+      gpus = Array.isArray(data?.gpus) ? data.gpus : [];
+    } catch (_err) { /* show the question without GPU numbers */ }
+    const free = gpus.map((gpu) => Number(gpu.vram_free_gb) || 0);
+    const totalFree = free.reduce((sum, value) => sum + value, 0);
+    const bestFree = free.length ? Math.max(...free) : 0;
+    const fmt = (value) => `${value.toFixed(1)} GB`;
+    const freeList = gpus
+      .map((gpu) => `${escapeHtml(gpu.display_name || gpu.name || `GPU ${gpu.index}`)} ${fmt(Number(gpu.vram_free_gb) || 0)}`)
+      .join(' · ');
+    let fit = '';
+    if (need && gpus.length) {
+      if (need <= bestFree) fit = '<p class="df-chat-confirm-fit ok">Fits on one GPU.</p>';
+      else if (need <= totalFree) fit = '<p class="df-chat-confirm-fit warn">Too big for one GPU — it will be split across your GPUs.</p>';
+      else fit = '<p class="df-chat-confirm-fit bad">Not enough free GPU memory. Loading may fail, or spill into RAM and run very slowly. Unload another model first.</p>';
+    }
+    const body = `
+      <p><strong>${escapeHtml(name)}</strong> isn't loaded yet. Load it now and send your message?</p>
+      <div class="df-chat-confirm-facts">
+        ${need ? `<span><span class="df-chat-confirm-key">Needs</span> about ${fmt(need)} of GPU memory</span>` : ''}
+        ${freeList ? `<span><span class="df-chat-confirm-key">Free now</span> ${freeList}</span>` : ''}
+      </div>
+      ${fit}${replaceNote(model)}`;
+    return chatConfirm({ title: 'Load model to chat?', body, confirmLabel: 'Load and send' });
   }
 
   function formatInferenceStats(stats, { live = false } = {}) {
@@ -1345,7 +1486,41 @@
     return Math.min(max, Math.max(min, value));
   }
 
-  function showLoadModal(label, detail) {
+  // When the engine reports no progress (a shared router can't measure one
+  // model), the bar moves on an estimate from the file size instead of
+  // sitting at 8% and looking stuck. A real number always wins.
+  const loadModalState = { timer: 0, startedAt: 0, sizeGb: 0, shownPct: 8, realPct: null, label: '' };
+
+  function formatElapsed(ms) {
+    const secs = Math.max(0, Math.round(ms / 1000));
+    return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  }
+
+  function paintLoadModal() {
+    const text = document.getElementById('chatLoadModalText');
+    const bar = document.getElementById('chatLoadModalBar');
+    const elapsedMs = Date.now() - loadModalState.startedAt;
+    let pct = loadModalState.realPct;
+    if (!Number.isFinite(pct)) {
+      // Roughly 3 s per GB from disk to GPU; ease toward 92% and wait there.
+      const tau = Math.max(8, (loadModalState.sizeGb || 8) * 3);
+      pct = 8 + 84 * (1 - Math.exp(-(elapsedMs / 1000) / tau));
+    }
+    loadModalState.shownPct = Math.max(loadModalState.shownPct, Math.min(100, pct));
+    if (bar) bar.style.width = `${loadModalState.shownPct.toFixed(1)}%`;
+    if (text && !loadModalState.warming) {
+      const pctLabel = Number.isFinite(loadModalState.realPct) ? ` ${Math.round(loadModalState.realPct)}%` : '';
+      text.textContent = `Loading ${loadModalState.label}…${pctLabel} · ${formatElapsed(elapsedMs)}`;
+    }
+  }
+
+  function showLoadModal(label, detail, sizeGb = 0) {
+    window.clearInterval(loadModalState.timer);
+    Object.assign(loadModalState, {
+      startedAt: Date.now(), sizeGb: Number(sizeGb) || 0, shownPct: 8, realPct: null,
+      label: label || 'model', warming: false,
+    });
+    loadModalState.timer = window.setInterval(paintLoadModal, 500);
     const modal = document.getElementById('chatLoadModal');
     const title = document.getElementById('chatLoadModalTitle');
     const text = document.getElementById('chatLoadModalText');
@@ -1372,10 +1547,15 @@
     const progress = norm.pct;
     const label = server?.model_id || server?.label || server?.active_model_id || 'model';
     const warming = server?.warming || server?.runtime_id === 'freetoken';
+    loadModalState.warming = Boolean(warming);
     if (Number.isFinite(progress) && progress > 0) {
-      if (bar) bar.style.width = `${Math.min(100, Math.max(8, progress))}%`;
-      const verb = warming ? 'Warming' : 'Loading';
-      if (text) text.textContent = `${verb} ${label}… ${Math.round(progress)}%`;
+      loadModalState.realPct = progress;
+      if (warming) {
+        if (bar) bar.style.width = `${Math.min(100, Math.max(8, progress))}%`;
+        if (text) text.textContent = `Warming ${label}… ${Math.round(progress)}%`;
+      } else {
+        paintLoadModal();
+      }
       if (hint) {
         hint.textContent = warming
           ? (norm.detail || 'Building expert banks in WSL. Chat stays disabled until warmup finishes.')
@@ -1383,13 +1563,15 @@
       }
       return;
     }
-    if (text && !text.textContent.includes('%')) {
-      text.textContent = `${warming ? 'Warming' : 'Loading'} ${label}…`;
+    if (warming && text && !text.textContent.includes('%')) {
+      text.textContent = `Warming ${label}…`;
     }
     if (hint && warming && norm.detail) hint.textContent = norm.detail;
   }
 
   function hideLoadModal() {
+    window.clearInterval(loadModalState.timer);
+    loadModalState.timer = 0;
     const modal = document.getElementById('chatLoadModal');
     if (!modal) return;
     modal.classList.remove('open');
@@ -1519,7 +1701,7 @@
 
     loadingCheckpoint = true;
     const label = model.label || model.id;
-    showLoadModal(label);
+    showLoadModal(label, '', modelVramNeedGb(model) || model.size_gb);
     setStatus(`Loading ${label}…`);
     renderAll();
     try {
@@ -1655,14 +1837,47 @@
     return typeof detail === 'string' ? detail : JSON.stringify(detail);
   }
 
+  let finishingDictation = false;
+
   async function sendMessage() {
     const input = document.getElementById('chatInput');
     const session = activeSession();
-    if (!input || !session || sending) return;
+    if (!input || !session || sending || finishingDictation) return;
+
+    // Stop the mic first and wait for its last words, so the whole spoken
+    // text is sent and nothing keeps typing into the box afterwards.
+    if (window.DFlashChatVoice?.isDictating?.()) {
+      finishingDictation = true;
+      try {
+        await window.DFlashChatVoice.finishDictation();
+      } finally {
+        finishingDictation = false;
+      }
+    }
 
     const text = String(input.value || '').trim();
     const attachments = pendingAttachments.slice();
     if (!text && !attachments.length) return;
+
+    const selected = selectedCatalogModel();
+    const selectedState = modelLoadState(selected);
+    if (selected && selectedState === 'loading') {
+      toast('The model is still loading — send again in a moment', false);
+      return;
+    }
+    if (selected && selectedState !== 'loaded') {
+      if (confirmingLoad) return;
+      confirmingLoad = true;
+      let yes = false;
+      try {
+        yes = await confirmLoadForSend(selected);
+      } finally {
+        confirmingLoad = false;
+      }
+      if (!yes) return;
+      await loadCheckpoint();
+      if (modelLoadState(selectedCatalogModel()) !== 'loaded') return;
+    }
 
     const engine = chatReadyEngine();
     if (!engine) {
@@ -1802,6 +2017,15 @@
       event.target.value = '';
     });
     document.getElementById('chatSendBtn')?.addEventListener('click', () => void sendMessage());
+    // Welcome suggestions fill the box; the user still presses Send.
+    document.getElementById('chatWelcome')?.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-chat-suggestion]');
+      const input = document.getElementById('chatInput');
+      if (!chip || !input) return;
+      input.value = chip.dataset.chatSuggestion || '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (!input.disabled) input.focus();
+    });
     document.getElementById('chatLoadBtn')?.addEventListener('click', () => void loadCheckpoint());
     document.getElementById('chatGotoEnginesBtn')?.addEventListener('click', gotoEnginesTab);
     setupChatSidebarResize();
@@ -1829,6 +2053,7 @@
 
     document.getElementById('chatCheckpointPick')?.addEventListener('change', (e) => {
       selectedCheckpointKey = e.target.value || '';
+      rememberModel(selectedCheckpointKey);
       syncEngineToModel();
       persist();
       updateComposerState();
@@ -1871,6 +2096,20 @@
   });
 
 
+  function readPreferredModel() {
+    try {
+      return String(localStorage.getItem(PREFERRED_KEY) || '').trim();
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  function rememberModel(key) {
+    const value = String(key || '').trim();
+    if (!value) return;
+    try { localStorage.setItem(PREFERRED_KEY, value); } catch (_err) { /* ignore */ }
+  }
+
   function readCheckpointKeyFromStorage() {
     try {
       return String(localStorage.getItem(CHECKPOINT_KEY) || '').trim();
@@ -1884,6 +2123,7 @@
     if (!next) return false;
     selectedCheckpointKey = next;
     try { localStorage.setItem(CHECKPOINT_KEY, next); } catch (_err) { /* ignore */ }
+    rememberModel(next);
     if (persistSelection) persist();
     renderPickers();
     syncEngineToModel();

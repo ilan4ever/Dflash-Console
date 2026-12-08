@@ -180,12 +180,22 @@ def _can_pair(existing: list[dict[str, Any]], candidate: dict[str, Any]) -> bool
     return True
 
 
+def _fold_name(value: str) -> str:
+    return ''.join(ch for ch in str(value or '').lower() if ch.isalnum())
+
+
 def apply_catalog_recommendations(
     models: list[dict[str, Any]] | None,
     *,
     limit: int = _MAX_RECOMMENDED,
+    query: str = '',
 ) -> list[dict[str, Any]]:
-    """Mark and pin up to ``limit`` best-for-this-PC rows at the top."""
+    """Mark and pin up to ``limit`` best-for-this-PC rows at the top.
+
+    With a search ``query``, only rows whose repo name contains it (letters
+    and digits only, so "Qwen 4" matches "Qwen4-35B" but not "Qwen3-4B") can
+    be recommended, as long as there are any.
+    """
     rows = [row for row in (models or []) if isinstance(row, dict)]
     for row in rows:
         row.pop('catalog_recommended', None)
@@ -194,8 +204,14 @@ def apply_catalog_recommendations(
     if not rows:
         return rows
 
+    pool = rows
+    folded = _fold_name(query)
+    if folded:
+        close = [row for row in rows if folded in _fold_name(str(row.get('id') or '').split('/')[-1])]
+        if close:
+            pool = close
     ranked = sorted(
-        rows,
+        pool,
         key=lambda row: (catalog_recommendation_score(row), _downloads(row)),
         reverse=True,
     )

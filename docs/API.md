@@ -80,6 +80,8 @@ Base URL: `http://127.0.0.1:8001/v1`
 | POST | `/v1/embeddings` | Embeddings through the configured embedding engine |
 | POST | `/v1/audio/speech` | Piper text-to-speech, returns WAV |
 | POST | `/v1/audio/transcriptions` | Whisper speech-to-text, multipart `file=audio` |
+| GET | `/v1/usage/apps?days=7` | Token report per app on this PC: local models, cloud via the gateway, Claude Code (per surface) and DeepSeek Harness logs. Programs on this PC only |
+| GET | `/v1/usage?by=app,model&days=1` | Gateway chats summed by `app`, `model`, `route`, `day` or `target`. Programs on this PC only |
 | GET | `/health` | Gateway and Console liveness |
 | GET | `/` | Gateway capabilities and URL hints |
 
@@ -96,6 +98,12 @@ Invoke-RestMethod http://127.0.0.1:8001/v1/chat/completions `
   -Method Post -ContentType 'application/json' `
   -Headers @{ 'X-DFlash-Client' = 'MyApp' } -Body $body
 ```
+
+Token usage is logged for every chat through the gateway and through
+`/api/servers/<engine>/v1/chat/completions`. Each row names the app
+(`X-DFlash-Client`), and on Windows also the calling program's exe and its
+`C:\dev\<project>` folder, so two copies of an app that send the same name
+get separate reports.
 
 The gateway accepts a configured server ID, canonical model ID, dotted model
 ID, hyphenated model ID, or a registered alias. It does not silently substitute

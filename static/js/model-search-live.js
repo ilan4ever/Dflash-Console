@@ -338,6 +338,7 @@
       .replace(/<br\s*\/?>/gi, ' ')
       .replace(/<\/(?:p|div|h[1-6])>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
+      .replace(/<[^>]*$/, ' ') // a tag cut off by truncation
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -406,10 +407,13 @@
   const CATALOG_SHARD_RE = /^(?<prefix>.+?)-(?<part>\d{5})-of-(?<total>\d{5})\.(?:gguf|safetensors|bin)$/i;
 
   function isAuxiliaryCatalogFilename(filename) {
-    const lower = String(filename || '').trim().toLowerCase();
-    if (!lower) return false;
+    const full = String(filename || '').trim().toLowerCase().replace(/\\/g, '/');
+    if (!full) return false;
+    // Repos keep sidecars in folders too (MTP/mtp-*.gguf): judge the base name.
+    const lower = full.split('/').pop();
+    if (/(?:^|\/)(?:mmproj|mtp|draft)\//.test(full)) return true;
     if (lower.includes('imatrix')) return true;
-    if (lower.startsWith('mmproj') || lower.includes('.mmproj') || lower.includes('/mmproj/')) return true;
+    if (lower.startsWith('mmproj') || lower.includes('.mmproj')) return true;
     if (lower.startsWith('mtp-')) return true;
     if (lower.endsWith('.part')) return true;
     if (/(?:^|[._-])draft(?:[._-]|\.gguf$)/.test(lower)) return true;
@@ -496,6 +500,7 @@
       const kindRank = (row) => (row.kind === 'quant' ? 0 : 1);
       return auxRank(a) - auxRank(b)
         || kindRank(a) - kindRank(b)
+        || (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0)
         || String(a.label).localeCompare(String(b.label))
         || String(a.filename).localeCompare(String(b.filename));
     });
@@ -548,6 +553,96 @@
       return `${label} [${size} total]`;
     }
     return `${label} [${size}]`;
+  }
+
+  /** Quant name, bit width and a plain quality word for one download option. */
+  function catalogQuantInfo(opt) {
+    const raw = String(opt?.filename || '')
+      .replace(/^.*[\\/]/, '')
+      .replace(/-\d{5}-of-\d{5}(?=\.)/i, '')
+      .replace(/\.(?:gguf|safetensors|bin)$/i, '');
+    const QUANT = '((?:UD-)?(?:I?Q\\d(?:_[A-Z0-9]+)*|BF16|F16|FP16|F32|FP8|MXFP4(?:_MOE)?))';
+    const match = raw.match(new RegExp(`(?:^|[-_.])${QUANT}$`, 'i'))
+      || raw.match(new RegExp(`(?:^|[-_.])${QUANT}(?=[-_.]|$)`, 'i'));
+    if (!match) return null;
+    const name = match[1].toUpperCase();
+    let bits = 0;
+    const q = name.match(/I?Q(\d)/);
+    if (q) bits = Number(q[1]);
+    else if (/F32/.test(name)) bits = 32;
+    else if (/BF16|F16|FP16/.test(name)) bits = 16;
+    else if (/FP8/.test(name)) bits = 8;
+    else if (/MXFP4/.test(name)) bits = 4;
+    let quality = '';
+    let tier = 'low';
+    if (bits >= 16) { quality = 'Original quality'; tier = 'max'; }
+    else if (bits >= 8) { quality = 'Near original'; tier = 'max'; }
+    else if (bits >= 6) { quality = 'Excellent quality'; tier = 'high'; }
+    else if (bits === 5) { quality = 'Very good quality'; tier = 'high'; }
+    else if (bits === 4) { quality = 'Good quality'; tier = 'good'; }
+    else if (bits === 3) { quality = 'Fair quality'; tier = 'fair'; }
+    else if (bits > 0) { quality = 'Low quality'; tier = 'low'; }
+    return { name, bits, quality, tier, badge: bits ? `${bits}-bit` : name };
+  }
+
+  // Weights plus ~8K tokens of KV cache and llama.cpp compute buffers.
+  const CATALOG_GPU_EXTRA_GB = 1.0;
+
+  /** Rough VRAM need for a GGUF option, and which GPUs it fits. */
+  function catalogGpuEstimate(model, opt) {
+    const bytes = Number(opt?.size_bytes) || 0;
+    const sizeGb = bytes > 0 ? bytes / (1024 ** 3) : (Number(opt?.size_gb) || 0);
+    if (!sizeGb) return null;
+    const gb = Math.round((sizeGb + CATALOG_GPU_EXTRA_GB) * 10) / 10;
+    const single = Number(model?.fits_budget_gb) || 0;
+    const multi = Number(model?.fits_budget_multi_gpu_gb) || 0;
+    const count = Number(model?.gpu_count) || 0;
+    let fit = '';
+    let fitTier = '';
+    if (single && gb <= single) {
+      fit = count > 1 ? 'fits on one GPU' : 'fits your GPU';
+      fitTier = 'ok';
+    } else if (count > 1 && multi && gb <= multi) {
+      fit = `needs ${count} GPUs`;
+      fitTier = 'warn';
+    } else if (single || multi) {
+      fit = 'too big for your GPUs';
+      fitTier = 'bad';
+    }
+    return { gb, label: `~${gb.toFixed(1)} GB`, fit, fitTier };
+  }
+
+  function catalogIsQuantList(options) {
+    return Array.isArray(options) && options.some((opt) => opt.kind === 'quant' && catalogQuantInfo(opt));
+  }
+
+  /** Line under the quant dropdown: name, bits, quality, disk and GPU size. */
+  function catalogQuantSummaryHtml(model, opt) {
+    if (!opt) return '';
+    const info = catalogQuantInfo(opt);
+    const disk = formatCatalogFileSize(opt);
+    const gpu = catalogGpuEstimate(model, opt);
+    const aux = isAuxiliaryCatalogFilename(opt.filename);
+    const parts = [];
+    if (aux) {
+      parts.push('<span class="df-quant-pill" data-tier="aux">Add-on file — not the model itself</span>');
+    } else if (info) {
+      parts.push(`<span class="df-quant-pill" data-tier="${info.tier}">${escapeHtml(info.name)} · ${escapeHtml(info.badge)}</span>`);
+      if (info.quality) parts.push(`<span class="df-quant-fact">${escapeHtml(info.quality)}</span>`);
+    }
+    if (disk) parts.push(`<span class="df-quant-fact"><span class="df-quant-key">Disk</span> ${escapeHtml(disk)}</span>`);
+    if (gpu && !aux) {
+      parts.push(`<span class="df-quant-fact" title="Weights + about 8K tokens of context. Longer context needs more."><span class="df-quant-key">GPU</span> ${escapeHtml(gpu.label)}</span>`);
+      if (gpu.fit) parts.push(`<span class="df-quant-fit" data-fit="${gpu.fitTier}">${escapeHtml(gpu.fit)}</span>`);
+    }
+    if ((opt.shard_count || 0) > 1) parts.push(`<span class="df-quant-fact muted">${opt.shard_count} files, one download</span>`);
+    return parts.join('');
+  }
+
+  function updateQuantSummary(model) {
+    const el = document.getElementById('hfQuantSummary');
+    if (!el) return;
+    el.innerHTML = catalogQuantSummaryHtml(model, selectedDownloadOption(model));
   }
 
   function catalogDownloadHint(model, options) {
@@ -812,7 +907,17 @@
       delete model.catalog_recommended_reason;
     });
     if (!list.length) return list;
-    const ranked = list.slice().sort((a, b) => {
+    // With a search typed, recommend only models whose name matches it
+    // ("Qwen 4" -> qwen4...), so popular near-misses like Qwen3-4B are not
+    // pinned above the models that were asked for.
+    const fold = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const query = fold(searchInput()?.value);
+    let pool = list;
+    if (query) {
+      const close = list.filter((model) => fold(String(model?.id || '').split('/').pop()).includes(query));
+      if (close.length) pool = close;
+    }
+    const ranked = pool.slice().sort((a, b) => {
       const delta = catalogRecommendationScore(b) - catalogRecommendationScore(a);
       if (delta) return delta;
       return (Number(b?.downloads) || 0) - (Number(a?.downloads) || 0);
@@ -914,7 +1019,8 @@
   function preferredCatalogOption(model) {
     const options = catalogDownloadOptions(model).filter((opt) => !isAuxiliaryCatalogFilename(opt.filename));
     if (!options.length) return null;
-    const ranked = ['q4_k_m', 'q4_k_s', 'q5_k_m', 'q4_0', 'q6_k'];
+    // Smallest 4-bit first: IQ4_XS / Q4_K_S lose almost nothing against Q4_K_M.
+    const ranked = ['iq4_xs', 'q4_k_s', 'q4_k_m', 'iq4_nl', 'q4_0', 'q5_k_m', 'q6_k'];
     for (const token of ranked) {
       const match = options.find((opt) => String(opt.filename || '').toLowerCase().includes(token));
       if (match && formatCatalogFileSize(match)) return match;
@@ -1146,8 +1252,16 @@
     return modality ? `${modality} · Hugging Face model` : 'Hugging Face model';
   }
 
+  function catalogHasFullWeights(model) {
+    // A repo that ships real model files (>= 6 GB) is not a draft, even if it
+    // also carries an MTP / draft add-on.
+    return catalogDownloadOptions(model).some((opt) =>
+      !isAuxiliaryCatalogFilename(opt.filename) && (Number(opt.size_gb) || 0) >= 6);
+  }
+
   function catalogDraftPrimary(model) {
     if (model?.accelerator_only === true) return false;
+    if (catalogHasFullWeights(model)) return false;
     if (model?.catalog_draft_primary === true) return true;
     if (model?.catalog_draft_primary === false) return false;
     return catalogLooksLikeSidecarRepo(model);
@@ -1348,9 +1462,32 @@
     ].join(' ').toLowerCase();
   }
 
+  /** One chip in the detail header. kind: status | cap | fact. */
+  function headerChip(label, kind, tone = '', title = '') {
+    const toneAttr = tone ? ` data-tone="${escapeHtml(tone)}"` : '';
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    return `<span class="df-hdr-chip" data-kind="${kind}"${toneAttr}${titleAttr}>${escapeHtml(label)}</span>`;
+  }
+
+  function titleCaseTag(text) {
+    const value = String(text || '').trim();
+    if (!value) return '';
+    if (/^[A-Z0-9.\-]+$/.test(value) && value.length <= 5) return value; // GGUF, 35B, LLM
+    return value.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_m, sep, ch) => sep + ch.toUpperCase());
+  }
+
   function catalogDetailBadges(model) {
-    const badges = [];
-    const shared = window.DFlashModelCard?.classificationTags?.(model) || '';
+    const status = [];
+    const caps = [];
+    const facts = [];
+    const seen = new Set();
+    const push = (list, label, kind, tone, title) => {
+      const key = String(label || '').trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      list.push(headerChip(label, kind, tone, title));
+    };
+
     const accelerator = window.DFlashModelCard?.isAccelerator?.(model) === true;
     const haystack = catalogHaystack(model);
     const hfTags = Array.isArray(model?.tags)
@@ -1361,68 +1498,60 @@
     const hasTag = (pattern) => hfTags.some((tag) => pattern.test(tag));
     const hasText = (pattern) => pattern.test(haystack);
 
-    if (shared) badges.push(shared);
-    if (catalogDraftPrimary(model)) {
-      badges.push(catalogBadge(
-        'draft',
-        'orange',
-        'MTP or draft sidecar — download a full quant from this repo to chat, not the draft file alone',
-      ));
-    }
-    if (!accelerator && catalogDflashCompatible(model)) badges.push(catalogDflashCompatibleBadge());
-    // The logo is reserved for a DFlash stack that is already registered and
-    // loadable in this Console. Text in a README or a compatible tag is not
-    // proof that this repository is installed locally.
-    if (
-      !window.DFlashModelCard?.isStack?.(model)
-      && catalogReadyToLoad(model)
-      && catalogDflashCompatible(model)
-    ) {
-      badges.push(catalogDflashLabel());
-    }
-    if (catalogReadyToLoad(model)) badges.push(catalogBadge('ready to load', 'gold'));
+    // Status: what you can do with it here.
+    const readyToLoad = catalogReadyToLoad(model);
+    if (readyToLoad) push(status, 'Ready to load', 'status', 'gold', 'Installed and ready in this Console');
     if (model?.runnable) {
-      badges.push(catalogBadge('runnable', 'green', 'Runnable in DFlash Console'));
+      push(status, 'Runnable', 'status', 'green', 'Runs in DFlash Console');
     } else if (model?.downloadable && model?.modality && model?.modality !== 'llm') {
-      badges.push(catalogBadge('download-only', 'yellow', 'Downloadable, but no Console runtime is installed for this modality yet'));
+      push(status, 'Download only', 'status', 'yellow', 'Downloadable, but no Console runtime is installed for this modality yet');
     }
-    if (hasTag(/vision|multimodal|image-text|mmproj/) || hasText(/-vl-|mmproj|vision|multimodal/)) {
-      badges.push(catalogBadge('vision', 'purple'));
+    if (catalogDraftPrimary(model)) {
+      push(status, 'Draft', 'status', 'orange', 'MTP or draft add-on — download a full quant from this repo to chat');
     }
-    if (hasTag(/tool|function-calling|agentic/) || hasText(/\btools?\b|function calling|agentic/)) {
-      badges.push(catalogBadge('tools', 'green'));
+    if (!accelerator && catalogDflashCompatible(model)) {
+      push(status, 'DFlash compatible', 'status', 'gold', 'Download a GGUF file first, then create the DFlash stack from the Models tab');
     }
-    if (!accelerator && (hasTag(/reason|think|chain-of-thought|cot/) || hasText(/reasoning|\bthink\b|chain-of-thought/))) {
-      badges.push(catalogBadge('reasoning', 'yellow'));
-    }
-    if (hasTag(/conversational|instruct|chat/) || hasText(/\binstruct\b|\bchat\b/)) {
-      badges.push(catalogBadge('instruct', 'blue'));
-    }
-    if (hasTag(/speculative|draft-model|speculator/) || hasText(/speculative decoding|draft model/)) {
-      badges.push(catalogBadge('speculative', 'purple'));
-    }
+    const dflashLogo = !window.DFlashModelCard?.isStack?.(model) && readyToLoad && catalogDflashCompatible(model)
+      ? catalogDflashLabel() : '';
 
-    const paramTag = hfTags.find((tag) => /^\d+(?:\.\d+)?b$/i.test(tag) || /^\d+(?:\.\d+)?\s*b$/i.test(tag));
+    // Capabilities: the shared model-card tags plus what the repo says.
+    const shared = window.DFlashModelCard?.classificationTags?.(model) || '';
+    if (shared) {
+      const holder = document.createElement('div');
+      holder.innerHTML = shared;
+      holder.querySelectorAll('span, .lm-tag').forEach((el) => {
+        if (el.children.length) return;
+        push(caps, titleCaseTag(el.textContent), 'cap', 'neutral', el.getAttribute('title') || '');
+      });
+    }
+    if (hasTag(/vision|multimodal|image-text|mmproj/) || hasText(/-vl-|mmproj|vision|multimodal/)) push(caps, 'Vision', 'cap', 'purple');
+    if (hasTag(/tool|function-calling|agentic/) || hasText(/\btools?\b|function calling|agentic/)) push(caps, 'Tools', 'cap', 'green');
+    if (!accelerator && (hasTag(/reason|think|chain-of-thought|cot/) || hasText(/reasoning|\bthink\b|chain-of-thought/))) push(caps, 'Reasoning', 'cap', 'gold');
+    if (hasTag(/conversational|instruct|chat/) || hasText(/\binstruct\b|\bchat\b/)) push(caps, 'Instruct', 'cap', 'blue');
+    if (hasTag(/speculative|draft-model|speculator/) || hasText(/speculative decoding|draft model/)) push(caps, 'Speculative', 'cap', 'purple');
+
+    // Facts: size, family, format.
+    const paramTag = hfTags.find((tag) => /^\d+(?:\.\d+)?\s*b$/i.test(tag));
     const paramMatch = haystack.match(/\b(\d+(?:\.\d+)?)\s*b\b/);
-    if (paramTag) badges.push(catalogBadge(paramTag.replace(/\s+/g, '').toUpperCase(), 'blue'));
-    else if (paramMatch) badges.push(catalogBadge(`${paramMatch[1].toUpperCase()}B`, 'blue'));
-
+    if (paramTag) push(facts, paramTag.replace(/\s+/g, '').toUpperCase(), 'fact', '', 'Parameters');
+    else if (paramMatch) push(facts, `${paramMatch[1].toUpperCase()}B`, 'fact', '', 'Parameters');
     const archHaystack = haystack.replace(/llama\.cpp/g, ' ');
     for (const arch of ['gemma', 'qwen', 'mistral', 'deepseek', 'phi', 'llama']) {
       if (hasTag(new RegExp(`^${arch}\\d*`)) || new RegExp(`\\b${arch}\\b`).test(archHaystack)) {
-        badges.push(catalogBadge(arch, 'blue'));
+        push(facts, titleCaseTag(arch === 'deepseek' ? 'DeepSeek' : arch), 'fact', '', 'Model family');
         break;
       }
     }
-
     const files = model?.download_files || model?.gguf_files || [];
     const format = files[0]?.format || (model?.has_gguf ? 'gguf' : '');
-    if (format) badges.push(catalogBadge(String(format).toUpperCase(), 'blue'));
+    if (format) push(facts, String(format).toUpperCase(), 'fact', '', 'File format');
 
-    return badges.join('');
+    const group = (items, name) => (items.length ? `<span class="df-hdr-group" data-group="${name}">${items.join('')}</span>` : '');
+    return [dflashLogo, group(status, 'status'), group(caps, 'caps'), group(facts, 'facts')].join('');
   }
 
-  const FIT_CACHE_VERSION = 'v7';
+  const FIT_CACHE_VERSION = 'v8'; // v8: search order and recommendations follow the query
 
   function searchCacheKey(query, sort, category) {
     const installed = installedOnly() ? '1' : '0';
@@ -1452,6 +1581,7 @@
         detailById: {},
       };
       const entries = Object.entries(stored)
+        .filter(([storedKey]) => storedKey.startsWith(`${FIT_CACHE_VERSION}|`))
         .sort(([, a], [, b]) => Number(b?.fetchedAt || 0) - Number(a?.fetchedAt || 0))
         .slice(0, 12);
       localStorage.setItem(SEARCH_CACHE_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
@@ -2148,6 +2278,20 @@
     }
   }
 
+  const DOWNLOAD_BTN_STATES = ['download', 'starting', 'downloading', 'installed', 'resume'];
+
+  /** One place that sets the catalog Download button's text, state and colour. */
+  function setDownloadButton(btn, action, text, disabled) {
+    if (!btn) return;
+    btn.dataset.action = action;
+    btn.disabled = Boolean(disabled);
+    DOWNLOAD_BTN_STATES.forEach((state) => btn.classList.toggle(`is-${state}`, state === action));
+    btn.setAttribute('aria-busy', action === 'starting' || action === 'downloading' ? 'true' : 'false');
+    btn.innerHTML = action === 'starting' || action === 'downloading'
+      ? `<span class="hf-btn-spinner" aria-hidden="true"></span><span>${escapeHtml(text)}</span>`
+      : `<span>${escapeHtml(text)}</span>`;
+  }
+
   async function refreshInstallUI(model) {
     if (!model) return;
     const filename = getSelectedFilename();
@@ -2156,6 +2300,8 @@
       updateCardDownloadUI(model, activeJob);
       return;
     }
+    // The click already showed "Starting…": keep it until the job appears or fails.
+    if (document.getElementById('hfDownloadBtn')?.dataset.action === 'starting') return;
     const install = filename ? await resolveLocalInstall(model, filename) : null;
     const selectedIsAuxiliary = isAuxiliaryCatalogFilename(filename);
     const weightInstall = install && !selectedIsAuxiliary ? install : null;
@@ -2172,9 +2318,7 @@
     hideCardDownloadProgress();
     if (installed) {
       if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Installed';
-        btn.dataset.action = 'installed';
+        setDownloadButton(btn, 'installed', '✓ Installed', true);
       }
       saveNote?.classList.add('hidden');
       if (installedNote) {
@@ -2186,9 +2330,7 @@
       card?.classList.toggle('ready-to-load', stackReady);
     } else if (incomplete) {
       if (btn) {
-        btn.disabled = false;
-        btn.dataset.action = 'resume';
-        btn.textContent = 'Resume download';
+        setDownloadButton(btn, 'resume', '↻ Resume download', false);
       }
       saveNote?.classList.add('hidden');
       if (installedNote) {
@@ -2204,9 +2346,7 @@
       card?.classList.remove('ready-to-load');
     } else if (auxiliaryOnly) {
       if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Download';
-        btn.dataset.action = 'download';
+        setDownloadButton(btn, 'download', '↓ Download', false);
       }
       saveNote?.classList.remove('hidden');
       if (installedNote) {
@@ -2219,9 +2359,7 @@
       card?.classList.remove('ready-to-load');
     } else if (stackReady) {
       if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Download';
-        btn.dataset.action = 'download';
+        setDownloadButton(btn, 'download', '↓ Download', false);
       }
       saveNote?.classList.remove('hidden');
       installedNote?.classList.add('hidden');
@@ -2229,9 +2367,7 @@
       card?.classList.add('ready-to-load');
     } else {
       if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Download';
-        btn.dataset.action = 'download';
+        setDownloadButton(btn, 'download', '↓ Download', false);
       }
       saveNote?.classList.remove('hidden');
       installedNote?.classList.add('hidden');
@@ -2290,9 +2426,7 @@
     }
 
     if (btn) {
-      btn.disabled = true;
-      btn.textContent = 'Downloading...';
-      btn.dataset.action = 'downloading';
+      setDownloadButton(btn, 'downloading', 'Downloading…', true);
     }
     saveNote?.classList.add('hidden');
     installedNote?.classList.add('hidden');
@@ -2382,9 +2516,10 @@
       return;
     }
     localStorage.setItem('dflashConsole.chatCheckpointKey', install.path);
+    localStorage.setItem('dflashConsole.chatPreferredModel', install.path);
     window.DFlashShell?.setView('chat');
     void window.DFlashChatLive?.onViewEnter?.();
-    toast('Selected in Playground — pick an engine and click Load');
+    toast('Selected in Chat — pick an engine and click Load');
   }
 
   function renderDetail(model) {
@@ -2394,17 +2529,60 @@
     const filesPending = !downloadOptions.length && (model.detail_pending || model.detail_partial);
     const defaultFn = String(model.default_download || '').trim();
     let selectedOptionIdx = downloadOptions.findIndex(
-      (opt) => opt.filename === defaultFn && !isAuxiliaryCatalogFilename(opt.filename),
+      (opt) => (opt.filename === defaultFn || (Array.isArray(opt.files) && opt.files.includes(defaultFn)))
+        && !isAuxiliaryCatalogFilename(opt.filename),
     );
     if (selectedOptionIdx < 0) {
       selectedOptionIdx = downloadOptions.findIndex((opt) => !isAuxiliaryCatalogFilename(opt.filename));
     }
     if (selectedOptionIdx < 0) selectedOptionIdx = 0;
-    const fileOptions = downloadOptions.map((opt, idx) => {
+    if (catalogIsQuantList(downloadOptions)) {
+      // Smallest good 4-bit first, even when the server's cached detail predates that rule.
+      const preferred = preferredCatalogOption(model);
+      const preferredIdx = preferred ? downloadOptions.findIndex((opt) => opt.filename === preferred.filename) : -1;
+      if (preferredIdx >= 0) selectedOptionIdx = preferredIdx;
+    }
+    const quantList = catalogIsQuantList(downloadOptions);
+    const optionHtml = (opt, idx) => {
       const name = String(opt.filename || '').trim();
       const label = catalogDownloadOptionLabel(opt);
-      return `<option value="${escapeHtml(name)}" title="${escapeHtml(label)}"${idx === selectedOptionIdx ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-    }).join('');
+      const selected = idx === selectedOptionIdx ? ' selected' : '';
+      if (!quantList) {
+        return `<option value="${escapeHtml(name)}" title="${escapeHtml(label)}"${selected}>${escapeHtml(label)}</option>`;
+      }
+      const info = catalogQuantInfo(opt);
+      const aux = isAuxiliaryCatalogFilename(name);
+      const gpu = aux ? null : catalogGpuEstimate(model, opt);
+      const disk = formatCatalogFileSize(opt);
+      const shortName = String(opt.label || name).replace(/\s*\(\d+ files\)$/, '');
+      const sub = aux
+        ? 'Add-on, not the model'
+        : [info?.quality, (opt.shard_count || 0) > 1 ? `${opt.shard_count} files` : ''].filter(Boolean).join(' · ');
+      const attrs = {
+        'data-df-badge': aux ? 'add-on' : (info?.badge || ''),
+        'data-df-tier': aux ? 'aux' : (info?.tier || ''),
+        'data-df-title': aux ? shortName : (info?.name || shortName),
+        'data-df-sub': sub,
+        'data-df-meta': disk ? `${disk}` : '',
+        'data-df-meta-sub': gpu ? `GPU ${gpu.label}` : '',
+        'data-df-chip': idx === recommendedIdx ? 'Recommended' : '',
+      };
+      const attrHtml = Object.entries(attrs).map(([key, value]) => `${key}="${escapeHtml(value)}"`).join(' ');
+      return `<option value="${escapeHtml(name)}" title="${escapeHtml(label)}" ${attrHtml}${selected}>${escapeHtml(label)}</option>`;
+    };
+    const recommendedIdx = selectedOptionIdx;
+    let fileOptions = '';
+    if (quantList) {
+      const indexed = downloadOptions.map((opt, idx) => ({ opt, idx }));
+      const weights = indexed.filter(({ opt }) => !isAuxiliaryCatalogFilename(opt.filename));
+      const extras = indexed.filter(({ opt }) => isAuxiliaryCatalogFilename(opt.filename));
+      fileOptions = `<optgroup label="Model files">${weights.map(({ opt, idx }) => optionHtml(opt, idx)).join('')}</optgroup>`;
+      if (extras.length) {
+        fileOptions += `<optgroup label="Add-ons (vision, speed-up) — not the model">${extras.map(({ opt, idx }) => optionHtml(opt, idx)).join('')}</optgroup>`;
+      }
+    } else {
+      fileOptions = downloadOptions.map((opt, idx) => optionHtml(opt, idx)).join('');
+    }
     const defaultOpt = downloadOptions[selectedOptionIdx] || downloadOptions[0];
     const initialSize = formatCatalogFileSize(defaultOpt);
     const fieldLabel = catalogDownloadFieldLabel(downloadOptions);
@@ -2415,7 +2593,7 @@
     const filePick = downloadOptions.length
       ? `<div class="df-catalog-file-row">
           <label class="df-catalog-field-label" for="hfFilePick">${escapeHtml(fieldLabel)}</label>
-          <select class="lm-select small df-catalog-file-select" id="hfFilePick">${fileOptions}</select>
+          <select class="lm-select small df-catalog-file-select" id="hfFilePick"${quantList ? ' data-df-rich="1"' : ''}>${fileOptions}</select>
         </div>`
       : (filesPending
         ? `<div class="df-catalog-file-row">
@@ -2423,12 +2601,14 @@
           <select class="lm-select small df-catalog-file-select" id="hfFilePick" disabled><option>Loading files…</option></select>
         </div>`
         : '');
-    const shardedHint = downloadHint
-      ? `<p class="lm-setting-desc df-catalog-download-hint">${escapeHtml(downloadHint)}</p>`
-      : '';
-    const downloadBtnLabel = initialSize ? `↓ Download (${initialSize})` : '↓ Download';
+    const shardedHint = quantList
+      ? `<p class="df-catalog-quant-summary" id="hfQuantSummary">${catalogQuantSummaryHtml(model, defaultOpt)}</p>`
+      : (downloadHint
+        ? `<p class="lm-setting-desc df-catalog-download-hint">${escapeHtml(downloadHint)}</p>`
+        : '');
+    const downloadBtnLabel = '↓ Download';
     const downloadBtn = downloadOptions.length
-      ? `<button class="lm-btn hf-primary hf-download-btn" type="button" id="hfDownloadBtn" data-action="download" title="Download from Hugging Face">${escapeHtml(downloadBtnLabel)}</button>`
+      ? `<button class="lm-btn hf-primary hf-download-btn is-download" type="button" id="hfDownloadBtn" data-action="download" title="Download from Hugging Face"><span>${escapeHtml(downloadBtnLabel)}</span></button>`
       : (filesPending
         ? '<button class="lm-btn hf-primary hf-download-btn" type="button" disabled>Fetching files…</button>'
         : '');
@@ -2456,6 +2636,8 @@
     const readmeHtml = readmePending
       ? '<p class="lm-readme-empty">Fetching README from Hugging Face…</p>'
       : renderReadmeContent(model.readme, model.id);
+    const headerSize = (!isAuxiliaryCatalogFilename(defaultOpt?.filename) && formatCatalogFileSize(defaultOpt))
+      || (model.size_label && model.size_label !== '—' ? model.size_label : '');
     pane.innerHTML = `
       <div class="df-catalog-model-card${catalogReadyToLoad(model) ? ' ready-to-load' : ''}">
         <div class="lm-search-detail-head">
@@ -2469,15 +2651,17 @@
                 </div>
                 <div class="lm-search-detail-tools" id="hfDownloadButtonTools">
                   <button class="lm-btn ghost small" type="button" id="hfCreateStackBtn">Create DFlash stack</button>
-                  <a class="lm-btn ghost small" href="${escapeHtml(model.url || catalogModelUrl(model))}" target="_blank" rel="noopener noreferrer">Open HF</a>
+                  <a class="lm-btn ghost small" href="${escapeHtml(model.url || catalogModelUrl(model))}" target="_blank" rel="noopener noreferrer">Open on HF ↗</a>
                 </div>
               </div>
               <div class="df-catalog-model-badges">${catalogDetailBadges(model)}</div>
-              <p class="lm-search-stats">
-                <span class="lm-search-item-author">${escapeHtml(modelCardAuthor(model))}</span>
-                · ${escapeHtml(model.downloads_label || '0')} downloads · ★ ${model.likes || 0}
-                · Updated ${escapeHtml(model.updated_ago || '—')}${model.size_label && model.size_label !== '—' ? ` · ${escapeHtml(model.size_label)}` : ''}
-              </p>
+              <div class="lm-search-stats df-hdr-meta">
+                <span class="lm-search-item-author df-hdr-author">${escapeHtml(modelCardAuthor(model))}</span>
+                <span class="df-hdr-meta-item" title="Downloads"><span class="df-hdr-meta-icon" aria-hidden="true">↓</span>${escapeHtml(model.downloads_label || '0')}</span>
+                <span class="df-hdr-meta-item" title="Likes on Hugging Face"><span class="df-hdr-meta-icon" aria-hidden="true">★</span>${escapeHtml(Number(model.likes || 0).toLocaleString())}</span>
+                <span class="df-hdr-meta-item" title="Last updated"><span class="df-hdr-meta-icon" aria-hidden="true">⟳</span>${escapeHtml(model.updated_ago || '—')}</span>
+                ${headerSize ? `<span class="df-hdr-meta-item" title="Size of the recommended file"><span class="df-hdr-meta-icon" aria-hidden="true">◫</span>${escapeHtml(headerSize)}</span>` : ''}
+              </div>
               ${summaryHtml}
               <div class="df-catalog-quant-download-row">
                 ${filePick}
@@ -2536,10 +2720,11 @@
     });
     document.getElementById('hfFilePick')?.addEventListener('change', () => {
       updateSelectedFileSize(model);
+      updateQuantSummary(model);
       const opt = selectedDownloadOption(model);
       const btn = document.getElementById('hfDownloadBtn');
       const size = formatCatalogFileSize(opt);
-      if (btn && size) btn.textContent = `↓ Download (${size})`;
+      if (btn && size && btn.dataset.action === 'download') setDownloadButton(btn, 'download', '↓ Download', false);
       void refreshInstallUI(model);
     });
     document.getElementById('hfDownloadBtn')?.addEventListener('click', async (event) => {
@@ -2561,6 +2746,7 @@
         }
       }
       const libraryId = document.getElementById('hfLibraryPick')?.value || downloadLibraryId;
+      setDownloadButton(btn, 'starting', 'Starting…', true);
       void startDownload(model.id, filename, libraryId, model);
     });
     updateSelectedFileSize(model);
@@ -2769,7 +2955,22 @@
     }
   }
 
+  function clearStartingButton() {
+    const btn = document.getElementById('hfDownloadBtn');
+    if (btn?.dataset.action === 'starting') setDownloadButton(btn, 'download', '↓ Download', false);
+  }
+
   async function startDownload(repoId, filename, libraryId, model) {
+    try {
+      return await startDownloadInner(repoId, filename, libraryId, model);
+    } finally {
+      // Success switched the button to "Downloading…"; anything else lands here still "Starting…".
+      clearStartingButton();
+      if (model && document.getElementById('hfDownloadBtn')?.dataset.action === 'download') void refreshInstallUI(model);
+    }
+  }
+
+  async function startDownloadInner(repoId, filename, libraryId, model) {
     const install = model ? await resolveLocalInstall(model, filename) : null;
     const repoIncomplete = model?.local_incomplete === true;
     if (install && !repoIncomplete && !isAuxiliaryCatalogFilename(filename)) {

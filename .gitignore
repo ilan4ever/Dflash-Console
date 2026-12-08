@@ -107,3 +107,8 @@ scripts/deployment/config.production-deploy.json
 
 # Local runtime backup snapshots (config copies, undo scripts, logs)
 /backups/
+
+# Bundled Python runtime (167 MB, rebuilt by the installer)
+/runtime/
+# Empty scratch output (blank lines only)
+/layout-http.txt
