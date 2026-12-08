@@ -171,6 +171,7 @@ class FakeNode:
             body = await request.json()
             node.state['seen_client'] = request.headers.get('x-dflash-client', '')
             node.state['seen_stream'] = body.get('stream')
+            node.state['seen_model'] = body.get('model')
 
             async def gen():
                 for i in range(int(node.state['chunks'])):
@@ -256,6 +257,7 @@ def test_non_stream_chat_borrows_loaded_model(borrow_env, fake_node):
     assert resp.headers['x-dflash-node-server'] == 'gemma'
     assert fake_node.state['seen_client'] == 'Remote node: test'
     assert fake_node.state['seen_stream'] is True
+    assert fake_node.state['seen_model'] == 'gemma-31b'
     today = node_borrow.day_stats('dev')
     assert today['done'] == 1 and today['prompt_tokens'] == 11 and today['completion_tokens'] == 3
 

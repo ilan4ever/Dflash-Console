@@ -784,8 +784,12 @@ async def _wait_until_free(
         await asyncio.sleep(max(0.5, float(settings['watch_seconds'])))
 
 
-def _upstream_body(body: dict[str, Any]) -> bytes:
+def _upstream_body(body: dict[str, Any], model_id: str = '') -> bytes:
     out = dict(body)
+    # The node's proxy maps any model name to the loaded checkpoint, but a
+    # router-mode llama-server refuses a request with no model at all.
+    if model_id and not _wanted_model(out):
+        out['model'] = model_id
     out['stream'] = True
     opts = out.get('stream_options') if isinstance(out.get('stream_options'), dict) else {}
     out['stream_options'] = {**opts, 'include_usage': True}
@@ -915,7 +919,7 @@ async def borrow_chat(node_id: str, raw: bytes, *, request: Any = None):
                 return
 
     try:
-        req = client.build_request('POST', url, content=_upstream_body(body), headers=headers)
+        req = client.build_request('POST', url, content=_upstream_body(body, str(row.get('model_id') or server_id)), headers=headers)
         response = await client.send(req, stream=True)
     except Exception as exc:
         await client.aclose()
