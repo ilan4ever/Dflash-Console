@@ -153,6 +153,8 @@ class FakeNode:
                 'supports_vision': True, 'capabilities': ['vision'],
                 'model_stack': [{'role': 'target', 'size_gb': 18.0}],
                 'inference_stats': {'generating': node.state['generating']},
+                'loaded_models': ['gemma-31b'] if node.state['loaded'] else [],
+                'vram_total_gb': 15.2 if node.state['loaded'] else None, 'vram_source': 'windows',
                 'active_clients': list(node.state['clients']),
                 'active_components': [],
             }, {'id': 'nomic-embed', 'status': 'loaded', 'capabilities': ['embedding']}]}
@@ -333,3 +335,13 @@ def test_per_node_settings_override():
     assert node_borrow.borrow_settings(cfg, 'production')['allow_remote_load'] is False
     assert node_borrow.borrow_settings(cfg, 'production')['max_wait_seconds'] == 30.0
     assert node_borrow.borrow_settings(cfg, 'developer')['allow_remote_load'] is True
+
+
+def test_sleeping_router_engine_is_not_loaded():
+    row = {'id': 'qwen', 'status': 'loaded', 'ready_for_chat': True, 'loaded_models': ['qwen'],
+           'vram_total_gb': None, 'vram_source': 'unavailable'}
+    assert node_borrow.summarize_servers([row])[0]['loaded'] is False
+    row.update(vram_total_gb=28.2, vram_source='windows')
+    assert node_borrow.summarize_servers([row])[0]['loaded'] is True
+    row.update(loaded_models=[])
+    assert node_borrow.summarize_servers([row])[0]['loaded'] is False

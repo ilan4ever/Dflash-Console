@@ -53,7 +53,8 @@ REPORT_SCHEMA = 1
 DEFAULTS: dict[str, Any] = {
     'poll_seconds': 15.0,
     'offline_poll_seconds': 30.0,
-    'health_timeout_seconds': 3.0,
+    'health_timeout_seconds': 6.0,
+    'offline_after_failures': 2.0,
     'snapshot_timeout_seconds': 6.0,
     'stale_seconds': 45.0,
     'max_wait_seconds': 120.0,
@@ -195,7 +196,21 @@ def _is_chat_server(row: dict[str, Any]) -> bool:
 
 
 def _is_loaded(row: dict[str, Any]) -> bool:
-    return row.get('ready_for_chat') is True or str(row.get('status') or '') == 'loaded'
+    """Weights are in VRAM now, so a request will not make the node load anything.
+
+    A router-mode engine can report ``loaded`` while its model sleeps (weights
+    freed by ``--sleep-idle-seconds``); a request would then load ~20-30 GB.
+    So when the node measures VRAM, require a measured footprint too.
+    """
+    if not (row.get('ready_for_chat') is True or str(row.get('status') or '') == 'loaded'):
+        return False
+    if 'loaded_models' in row and not row.get('loaded_models'):
+        return False
+    if 'vram_source' in row or 'vram_total_gb' in row:
+        vram = _num(row.get('vram_total_gb'))
+        if not vram or vram <= 0:
+            return False
+    return True
 
 
 def summarize_servers(servers: list[Any]) -> list[dict[str, Any]]:
@@ -372,8 +387,22 @@ def refresh_node(node: dict[str, Any], *, cfg: dict[str, Any] | None = None, sna
     node_id = str(node.get('id') or '')
     with _STATE_LOCK:
         state = dict(_STATE.get(node_id) or _blank_state(node))
+    was_online = state.get('online') is True
     health = check_remote_node_health(node, timeout=float(settings['health_timeout_seconds']))
     now = time.time()
+    if (
+        health.get('online') is not True
+        and health.get('status') == 'offline'
+        and was_online
+        and int(state.get('failures') or 0) + 1 < int(settings['offline_after_failures'])
+    ):
+        # One slow answer (the node loading a model) is not "switched off".
+        state['failures'] = int(state.get('failures') or 0) + 1
+        state['checked_at'] = now
+        state['error'] = f'No answer once: {health.get("error") or "timeout"}'
+        with _STATE_LOCK:
+            _STATE[node_id] = state
+        return dict(state)
     state.update({
         'status': str(health.get('status') or 'offline'),
         'online': health.get('online') is True,

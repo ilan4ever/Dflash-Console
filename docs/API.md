@@ -304,8 +304,8 @@ Errors are OpenAI-shaped: `{"error": {"code": ..., "type": ..., "message": ...}}
 | 502 | `node_error` | The node answered with an error or the connection broke. |
 
 Settings: optional `node_borrow` object in `config.json` (all optional):
-`poll_seconds` 15, `offline_poll_seconds` 30, `health_timeout_seconds` 3,
-`max_wait_seconds` 120, `preempt_after_seconds` 15, `watch_seconds` 2,
+`poll_seconds` 15, `offline_poll_seconds` 30, `health_timeout_seconds` 6,
+`offline_after_failures` 2, `max_wait_seconds` 120, `preempt_after_seconds` 15, `watch_seconds` 2,
 `gpu_busy_percent` 80, `allow_remote_load` true, `remote_load_gpu` "titan",
 `titan_reserve_gb` 6, `read_timeout_seconds` 600, `client_label`
 (default `Remote node: <hostname>`, the name the node's engine cards show).

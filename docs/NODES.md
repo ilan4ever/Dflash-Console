@@ -24,7 +24,7 @@ is opened to the LAN or the tailnet, and no SSH key is added on DEVELOPER.
 - OMAN: node `developer`, `base_url` `http://127.0.0.1:18901`.
 
 **At night** DEVELOPER is off: the tunnel is gone, OMAN's poller marks the node
-`offline` within 30 s, and requests get `503 node_offline` at once (no hangs).
+`offline` after two missed checks (under a minute), and requests get `503 node_offline` at once (no hangs).
 **In the morning** DEVELOPER logs in, the tunnel comes back, and the next poll (≤ 30 s)
 marks the node `online`.
 
