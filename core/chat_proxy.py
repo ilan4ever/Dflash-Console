@@ -380,10 +380,35 @@ def _sse_completion_meta(raw: bytes) -> dict[str, Any]:
     return out
 
 
+def _merge_tool_call_deltas(acc: dict[int, dict[str, Any]], calls: list[Any]) -> None:
+    """Fold streamed ``tool_calls`` deltas (arguments arrive in pieces) by index."""
+    for position, call in enumerate(calls):
+        if not isinstance(call, dict):
+            continue
+        try:
+            index = int(call.get('index', position))
+        except (TypeError, ValueError):
+            index = position
+        row = acc.setdefault(index, {'id': '', 'type': 'function', 'function': {'name': '', 'arguments': ''}})
+        if call.get('id'):
+            row['id'] = str(call['id'])
+        if call.get('type'):
+            row['type'] = str(call['type'])
+        fn = call.get('function') if isinstance(call.get('function'), dict) else {}
+        if fn.get('name'):
+            row['function']['name'] = str(fn['name'])
+        args = fn.get('arguments')
+        if isinstance(args, str):
+            row['function']['arguments'] += args
+        elif isinstance(args, dict):
+            row['function']['arguments'] += json.dumps(args)
+
+
 def aggregate_sse_to_completion(raw: bytes) -> dict[str, Any]:
     """Fold an OpenAI-style SSE chat stream into one completion JSON object."""
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
+    tool_calls: dict[int, dict[str, Any]] = {}
     finish_reason: str | None = None
     usage: dict[str, Any] | None = None
     timings: dict[str, Any] | None = None
@@ -419,6 +444,11 @@ def aggregate_sse_to_completion(raw: bytes) -> dict[str, Any]:
                 reasoning = message.get('reasoning_content')
             if isinstance(reasoning, str) and reasoning:
                 reasoning_parts.append(reasoning)
+            calls = delta.get('tool_calls')
+            if calls is None:
+                calls = message.get('tool_calls')
+            if isinstance(calls, list):
+                _merge_tool_call_deltas(tool_calls, calls)
             if isinstance(choice.get('finish_reason'), str):
                 finish_reason = choice['finish_reason']
         if isinstance(parsed.get('usage'), dict):
@@ -428,6 +458,10 @@ def aggregate_sse_to_completion(raw: bytes) -> dict[str, Any]:
     message: dict[str, Any] = {'role': 'assistant', 'content': ''.join(content_parts)}
     if reasoning_parts:
         message['reasoning_content'] = ''.join(reasoning_parts)
+    if tool_calls:
+        message['tool_calls'] = [tool_calls[key] for key in sorted(tool_calls)]
+        if not message['content']:
+            message['content'] = None
     result: dict[str, Any] = {
         'choices': [{
             'index': 0,

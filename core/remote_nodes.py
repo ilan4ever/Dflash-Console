@@ -250,15 +250,10 @@ def list_nodes_with_health(*, fresh: bool = False, cfg: dict[str, Any] | None = 
     for node in list_remote_nodes(cfg):
         if fresh:
             health = check_remote_node_health(node)
-        elif node.get('enabled') is False:
-            health = {
-                'status': 'disabled',
-                'online': False,
-            }
         else:
-            health = {
-                'status': 'unknown',
-                'online': False,
-            }
+            # The node poller (core/node_borrow.py) keeps this fresh in the background.
+            from core.node_borrow import cached_health
+
+            health = cached_health(node)
         rows.append(_public_node(node, health=health))
     return rows

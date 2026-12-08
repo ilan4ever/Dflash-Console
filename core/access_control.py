@@ -214,6 +214,9 @@ CONSOLE_SESSION_ROUTES = (
     'DELETE /api/nodes/{node_id}',
     'POST /api/nodes/{node_id}/health',
     'POST /api/nodes/{node_id}/v1/chat/completions',
+    'GET /api/nodes/report',
+    'GET /api/nodes/{node_id}/health',
+    'GET /api/nodes/{node_id}/v1/models',
     'GET /api/remote-gpus',
     'POST /api/remote-gpus/load',
     # Hugging Face catalog and downloads

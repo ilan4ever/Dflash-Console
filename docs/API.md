@@ -238,7 +238,10 @@ The direct engine chat route performs readiness/JIT loading. Poll
 | PATCH | `/api/nodes/{node_id}` | Update a node |
 | DELETE | `/api/nodes/{node_id}` | Delete a node |
 | POST | `/api/nodes/{node_id}/health` | Probe a node |
-| POST | `/api/nodes/{node_id}/v1/chat/completions` | Proxy chat to a node |
+| POST | `/api/nodes/{node_id}/v1/chat/completions` | Chat on a node's GPU, the node's own apps first (see below) |
+| GET | `/api/nodes/{node_id}/v1/models` | Models a remote job can use on the node (OpenAI list) |
+| GET | `/api/nodes/{node_id}/health` | Cached node state, one node in the report format (`?fresh=1` checks now) |
+| GET | `/api/nodes/report` | Every node: online, GPUs, loaded models, OneVoice busy/idle, queue, today's jobs |
 
 ### DFlash stacks and presets
 
@@ -256,6 +259,108 @@ The direct engine chat route performs readiness/JIT loading. Poll
 | POST | `/api/servers` | Register a new server profile |
 | GET | `/api/presets/export` | Export presets |
 | POST | `/api/presets/import` | Import presets |
+
+## Borrowing a node's GPU (OneVoice first)
+
+A node is another DFlash Console (for example DEVELOPER with an RTX 4090 D and a
+TITAN RTX) that this Console (for example OMAN) sends work to. Setup and the
+tunnel are in [NODES.md](NODES.md). Code: `core/node_borrow.py`.
+
+Point any OpenAI client at `http://127.0.0.1:8900/api/nodes/<node_id>/v1`:
+
+- `POST .../chat/completions`: streaming and non-streaming, tools / `tool_calls`,
+  images (only on a model with vision). `model` may name a model on the node, or be
+  empty / `auto` for the largest loaded model on a GPU that is free. The response
+  headers `X-DFlash-Node` and `X-DFlash-Node-Server` say where it ran.
+- `GET .../models`: the loaded models (plus TITAN models that may load on demand),
+  each with `dflash.server_id`, `gpu_index`, `vision`, `loaded`, `context_size`.
+
+Rules, enforced by the calling Console:
+
+1. **The node's own apps win.** A job starts only while no local client (OneVoice
+   Speak/Echo, OneVoice AI, ...) is generating on that engine or on any engine on the
+   same GPU, and the GPU is not busy with work outside the Console (load at or above
+   `gpu_busy_percent`). Otherwise it waits up to `max_wait_seconds`.
+2. **One remote job per node at a time**, the rest wait in a queue.
+3. **Long jobs give way.** If a local app starts while a job has run at least
+   `preempt_after_seconds`, the job is cancelled (the node stops generating).
+4. **Borrow, don't load.** Only loaded engines are used. A model that is not loaded
+   is loaded only when its engine is pinned to the node's TITAN and the free VRAM
+   there covers it plus `titan_reserve_gb` for OneVoice.
+5. **Offline fails fast.** A poller checks every node (15 s online, 30 s offline);
+   a request to a node seen offline is refused at once.
+
+Errors are OpenAI-shaped: `{"error": {"code": ..., "type": ..., "message": ...}}`.
+
+| HTTP | `error.code` | Meaning |
+|---|---|---|
+| 503 | `node_offline` | The node is off or unreachable (`retry_after_seconds`). |
+| 503 | `node_busy_local` | The node's own apps kept the GPU busy for `max_wait_seconds`; `onevoice_busy` says if OneVoice was among them. |
+| 503 | `node_busy_queue` | Another remote job held the node for `max_wait_seconds`. |
+| 503 | `preempted_by_local` | Cancelled mid-answer for a local app (in a stream: a final `data:` error frame). |
+| 409 | `no_loaded_model` / `model_not_loaded` | Nothing loaded that fits; `loaded_models` lists what is. |
+| 404 | `model_not_found` | No engine on the node for that `model`. |
+| 400 | `vision_unsupported` | Images sent to a model without vision. |
+| 502 | `node_error` | The node answered with an error or the connection broke. |
+
+Settings: optional `node_borrow` object in `config.json` (all optional):
+`poll_seconds` 15, `offline_poll_seconds` 30, `health_timeout_seconds` 3,
+`max_wait_seconds` 120, `preempt_after_seconds` 15, `watch_seconds` 2,
+`gpu_busy_percent` 80, `allow_remote_load` true, `remote_load_gpu` "titan",
+`titan_reserve_gb` 6, `read_timeout_seconds` 600, `client_label`
+(default `Remote node: <hostname>`, the name the node's engine cards show).
+
+### `GET /api/nodes/report` (stable, schema 1)
+
+For Nexus and dashboards. Read from the poller's cache, so it answers at once.
+New fields may be added; existing ones keep their meaning while `schema` is 1.
+
+```json
+{
+  "success": true,
+  "schema": 1,
+  "generated_at": 1796720000.0,
+  "client_label": "Remote node: oman-linux",
+  "count": 1,
+  "nodes": [{
+    "id": "developer",
+    "label": "DEVELOPER",
+    "online": true,
+    "status": "online",
+    "checked_at": 1796719995.2,
+    "last_online_at": 1796719995.2,
+    "latency_ms": 41,
+    "error": "",
+    "remote_version": "0.3.303",
+    "gpus": [{
+      "index": 0, "name": "NVIDIA GeForce RTX 4090 D", "display_name": "RTX4090",
+      "vram_total_gb": 48.0, "vram_used_gb": 22.7, "vram_free_gb": 25.3,
+      "load_percent": 4, "local_busy": false
+    }],
+    "loaded_models": [{
+      "server_id": "gemma-31b-it-quant-dflash", "model_id": "gemma-31b-it-quant",
+      "label": "Gemma 4 31B", "gpu_index": 0, "vision": true,
+      "generating": false, "local_busy": false
+    }],
+    "onevoice": {"busy": false, "local_busy": false, "state": "idle", "reasons": []},
+    "queue": {"length": 0, "waiting": 0, "running": null},
+    "today": {
+      "date": "2026-12-08", "done": 12, "failed": 0, "preempted": 1,
+      "rejected_busy": 2, "rejected_offline": 0,
+      "prompt_tokens": 48211, "completion_tokens": 9120, "seconds": 311.4
+    }
+  }]
+}
+```
+
+- `status`: `online`, `offline`, `error` (answered but refused, see `error`),
+  `disabled`, or `unknown` (not checked yet).
+- `onevoice.busy`: a OneVoice client is generating there now. `onevoice.local_busy`
+  / `state`: anything local is (remote jobs wait for either).
+- `queue.running`: `{server_id, model_id, started_at, elapsed_seconds, stream}` while
+  a job runs.
+- `today`: counters since local midnight (kept in `logs/node-borrow-stats.json`);
+  `seconds` is time spent running jobs.
 
 ## GPU/RAM exhaustion behavior
 
