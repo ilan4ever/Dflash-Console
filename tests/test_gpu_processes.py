@@ -2037,3 +2037,36 @@ def test_onevoice_named_processes_show_their_role():
         key, shown, _role = _onevoice_component_identity(process_name=exe, command_line=f'{exe} -u x.py')
         assert shown == label
         assert key.startswith('onevoice.')
+
+
+def test_stt_probe_uses_echo_http_api_once_a_minute(monkeypatch):
+    """The probe must never open Echo's speak_stt WebSocket (it disturbed dictation)."""
+    import io
+    import socket as socket_mod
+
+    calls = []
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        calls.append(req.full_url)
+        return _Resp(b'{"success":true,"data":{"active":true,"starting":false,"model":"small.en"}}')
+
+    def no_socket(*_args, **_kwargs):
+        raise AssertionError('probe must not open a socket to speak_stt')
+
+    monkeypatch.setattr(gpu_processes, '_echo_api_token', lambda: 'tok')
+    monkeypatch.setattr(gpu_processes.urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setattr(socket_mod, 'create_connection', no_socket)
+    monkeypatch.setattr(gpu_processes, '_STT_STATUS_CACHE', {})
+
+    first = gpu_processes._probe_onevoice_stt_status('127.0.0.1', 2711)
+    second = gpu_processes._probe_onevoice_stt_status('127.0.0.1', 2711)
+    assert first == second
+    assert first['model'] == 'small.en' and first['model_loaded'] is True
+    assert calls == ['http://127.0.0.1:3737/api/v2/dictation/status']
