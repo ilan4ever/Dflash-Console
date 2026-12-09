@@ -12,7 +12,9 @@ directory (a CTranslate2 snapshot containing ``model.bin`` + ``config.json`` +
   POST /unload       release the loaded model
   POST /transcribe   raw audio bytes -> {text} (headers X-Language, X-Task,
                                          X-Response-Format; format 'text'
-                                         returns plain text)
+                                         returns plain text; per-request
+                                         X-Vad-Filter, X-Beam-Size,
+                                         X-Temperature, X-Prompt)
 
 The worker runs under a dedicated venv (``runtimes/faster-whisper/venv``)
 that has ``faster-whisper`` installed. The Console adapter handles the
@@ -28,7 +30,7 @@ import io
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 from typing import Any
 
 try:  # pragma: no cover - import guard for a bare env
@@ -45,6 +47,15 @@ _DEVICE = ''
 _COMPUTE_TYPE = ''
 _OPTIONS: dict[str, Any] = {}
 _LOAD_ERROR = ''
+
+# Silero VAD settings for short voice notes: faster-whisper's default waits
+# 2 s of silence before it splits, too long for a phone sentence; 500 ms with
+# 300 ms padding keeps word edges while dropping hiss-only stretches.
+VAD_PARAMETERS: dict[str, Any] = {
+    'threshold': 0.5,
+    'min_silence_duration_ms': 500,
+    'speech_pad_ms': 300,
+}
 
 
 def _log(text: str) -> None:
@@ -166,7 +177,9 @@ class Handler(BaseHTTPRequestHandler):
             'language': str(body.get('language') or '').strip(),
             'task': str(body.get('task') or 'transcribe').strip() or 'transcribe',
             'beam_size': int(body.get('beam_size') or 5),
-            'vad_filter': bool(body.get('vad_filter') is True or body.get('vad_filter') is True),
+            # On unless turned off: without VAD Whisper invents words ("You",
+            # "Okay") on silent or hissy audio, e.g. short phone voice notes.
+            'vad_filter': body.get('vad_filter') is not False,
             'temperature': float(body.get('temperature') if body.get('temperature') is not None else 0.0),
         }
         # Release any previously loaded model so VRAM is freed before the new one.
@@ -230,18 +243,32 @@ class Handler(BaseHTTPRequestHandler):
         language = (self.headers.get('X-Language') or '').strip() or options.get('language') or None
         task = (self.headers.get('X-Task') or '').strip() or options.get('task') or 'transcribe'
         response_format = (self.headers.get('X-Response-Format') or '').strip() or 'json'
-        beam_size = int(options.get('beam_size') or 5)
-        vad_filter = bool(options.get('vad_filter'))
-        temperature = float(options.get('temperature') or 0.0)
+        # Per-request overrides (X-Vad-Filter, X-Beam-Size, X-Temperature,
+        # X-Prompt); the model's load options are the defaults.
         try:
-            segments, _info = model.transcribe(
-                io.BytesIO(audio),
-                language=language,
-                task=task,
-                beam_size=beam_size,
-                vad_filter=vad_filter,
-                temperature=temperature,
-            )
+            beam_size = max(1, min(16, int(self.headers.get('X-Beam-Size') or options.get('beam_size') or 5)))
+            temperature = max(0.0, min(2.0, float(self.headers.get('X-Temperature') or options.get('temperature') or 0.0)))
+        except ValueError:
+            self._send_json(400, {'success': False, 'error': 'X-Beam-Size / X-Temperature must be numbers'})
+            return
+        vad_header = (self.headers.get('X-Vad-Filter') or '').strip().lower()
+        if vad_header:
+            vad_filter = vad_header not in ('0', 'false', 'no', 'off')
+        else:
+            vad_filter = options.get('vad_filter') is not False
+        prompt = unquote((self.headers.get('X-Prompt') or '').strip()) or None
+        kwargs: dict[str, Any] = {
+            'language': language,
+            'task': task,
+            'beam_size': beam_size,
+            'vad_filter': vad_filter,
+            'temperature': temperature,
+            'initial_prompt': prompt,
+        }
+        if vad_filter:
+            kwargs['vad_parameters'] = dict(VAD_PARAMETERS)
+        try:
+            segments, _info = model.transcribe(io.BytesIO(audio), **kwargs)
             text = ''.join(segment.text for segment in segments).strip()
         except Exception as exc:  # noqa: BLE001
             _log(f'transcribe failed: {exc}')

@@ -52,7 +52,7 @@ _DEFAULT_SETTINGS: dict[str, Any] = {
     'language': '',
     'task': 'transcribe',
     'beam_size': 5,
-    'vad_filter': False,
+    'vad_filter': True,
     'temperature': 0.0,
     'cpu_threads': 0,
     'num_workers': 0,
@@ -84,6 +84,15 @@ def _tcp_open(host: str, port: int, *, timeout: float = 1.0) -> bool:
         with socket.create_connection((host, int(port)), timeout=timeout):
             return True
     except OSError:
+        return False
+
+
+def _is_our_worker(host: str, port: int, *, timeout: float = 1.0) -> bool:
+    """True when ``host:port`` answers /health as the faster-whisper worker."""
+    try:
+        with urllib.request.urlopen(f'http://{host}:{int(port)}/health', timeout=timeout) as resp:
+            return 'DFlashFasterWhisper' in str(resp.headers.get('Server') or '')
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         return False
 
 
@@ -142,6 +151,25 @@ def default_model_path(profile: dict[str, Any] | None = None) -> str:
         if is_faster_whisper_dir(candidate):
             return str(candidate.resolve())
     return ''
+
+
+def _option_headers(options: dict[str, Any] | None) -> dict[str, str]:
+    """Per-request STT settings as worker headers (unset values are skipped)."""
+    from urllib.parse import quote
+
+    opts = options or {}
+    headers: dict[str, str] = {}
+    if opts.get('vad_filter') is not None:
+        headers['X-Vad-Filter'] = 'true' if opts['vad_filter'] else 'false'
+    if opts.get('beam_size') is not None:
+        headers['X-Beam-Size'] = str(int(opts['beam_size']))
+    if opts.get('temperature') is not None:
+        headers['X-Temperature'] = str(float(opts['temperature']))
+    prompt = str(opts.get('prompt') or '').strip()
+    if prompt:
+        # Headers are latin-1 only; quote so Hebrew prompts survive.
+        headers['X-Prompt'] = quote(prompt[:800])
+    return headers
 
 
 class FasterWhisperRuntimeAdapter:
@@ -355,12 +383,12 @@ class FasterWhisperRuntimeAdapter:
             return {'success': True, 'port': port}
         return self._start_server()
 
-    def _start_server(self) -> dict[str, Any]:
+    def _start_server(self, attempt: int = 1) -> dict[str, Any]:
         global _PROCESS, _PORT
         self._terminate()
         if not self.is_installed():
             return {'success': False, 'error': 'faster-whisper runtime is not installed'}
-        port = int(_PROFILE.get('port') or 0)
+        port = int(_PROFILE.get('port') or 0) if attempt == 1 else 0
         if port <= 0:
             port = suggest_runtime_port()
         host = '127.0.0.1'
@@ -390,7 +418,10 @@ class FasterWhisperRuntimeAdapter:
 
         deadline = time.monotonic() + 45.0
         while time.monotonic() < deadline:
-            if _tcp_open(host, port):
+            # The port must answer as *our* worker: at Console start another
+            # runtime (transformers) can pick the same free port a moment
+            # earlier; then our worker fails to bind and exits.
+            if proc.poll() is None and _is_our_worker(host, port):
                 with _STATE_LOCK:
                     _PROCESS = proc
                     _PORT = port
@@ -404,6 +435,9 @@ class FasterWhisperRuntimeAdapter:
         except OSError:
             pass
         _log_line(f'faster-whisper worker failed to become ready (port {port})')
+        if attempt < 3:
+            # Port taken by someone else in the meantime: try the next free one.
+            return self._start_server(attempt + 1)
         return {'success': False, 'error': f'faster-whisper worker did not become ready on port {port}'}
 
     def _terminate(self) -> None:
@@ -474,7 +508,11 @@ class FasterWhisperRuntimeAdapter:
         filename: str = 'audio.wav',
         language: str = '',
         response_format: str = 'json',
+        options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Transcribe ``audio``; ``options`` may override per request:
+        ``vad_filter`` (bool), ``beam_size`` (int), ``temperature`` (float),
+        ``prompt`` (str). Missing keys keep the loaded model's settings."""
         with _STATE_LOCK:
             running = _PROCESS is not None and _PROCESS.poll() is None
             port = _PORT
@@ -496,6 +534,7 @@ class FasterWhisperRuntimeAdapter:
             task = str(_PROFILE.get('task') or _DEFAULT_SETTINGS['task'])
         if task:
             headers['X-Task'] = task
+        headers.update(_option_headers(options))
         result = self._request('POST', '/transcribe', audio, headers=headers)
         if not result.get('success'):
             return result
