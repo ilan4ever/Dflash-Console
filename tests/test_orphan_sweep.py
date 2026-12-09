@@ -75,3 +75,18 @@ def test_reads_a_real_process_on_linux():
     assert 'pytest' in command or 'python' in command
     # The test runner itself carries no engine marker.
     assert not server_boot.orphan_sweep_candidate(os.getpid())
+
+
+def test_router_model_child_is_not_an_orphan(linux, monkeypatch):
+    """A router on a configured port spawns its model on a random port: keep it."""
+    PROCESSES_WITH_CHILD = {**PROCESSES, 106: ('llama-server', 'llama-server --host 127.0.0.1 --port 56687')}
+    monkeypatch.setattr(server_boot, '_posix_process_details', lambda pid: PROCESSES_WITH_CHILD.get(int(pid)))
+    listeners = {101: [8908], 106: [56687], 107: [55555]}
+    monkeypatch.setattr('core.net_listeners.listening_ports_map', lambda force=False: listeners)
+    monkeypatch.setattr(server_boot, '_parent_pid', lambda pid: {106: 101, 107: 1}.get(int(pid), 0))
+    monkeypatch.setattr(server_boot, 'orphan_sweep_candidate', lambda pid: pid in (101, 106, 107))
+    stopped: list[int] = []
+    monkeypatch.setattr(runtime_module, 'stop_server', lambda *, port, **_kw: stopped.append(port) or {'success': True})
+    cfg = {'ui_port': 8962, 'gateway_port': 8963, 'servers': [{'id': 'gemma', 'port': 8908}], 'runtimes': []}
+    server_boot.sweep_orphan_managed_listeners(cfg=cfg)
+    assert stopped == [55555]  # the child of the 8908 router stays; a real orphan goes

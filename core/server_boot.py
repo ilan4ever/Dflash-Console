@@ -1898,6 +1898,21 @@ def _wait_for_checkpoint_load(
     return {'status': 'timeout', 'error': f'timed out waiting for {load_id} on {host}:{port}'}
 
 
+def _parent_pid(pid: int) -> int:
+    """Parent process id, or 0 when unknown."""
+    try:
+        if sys.platform == 'win32':
+            from core.gpu_processes import _windows_parent_pid_map
+
+            return int(_windows_parent_pid_map().get(int(pid)) or 0)
+        with open(f'/proc/{int(pid)}/stat', encoding='utf-8') as handle:
+            stat = handle.read()
+        # Field 4 (ppid) follows the ")" that closes the command name.
+        return int(stat.rsplit(')', 1)[1].split()[1])
+    except Exception:
+        return 0
+
+
 def sweep_orphan_managed_listeners(*, cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Stop Console-managed llama listeners on loopback ports we no longer own."""
     from core.config import list_servers, load_config, reserved_ports
@@ -1922,12 +1937,20 @@ def sweep_orphan_managed_listeners(*, cfg: dict[str, Any] | None = None) -> list
 
     results: list[dict[str, Any]] = []
     own_pid = os.getpid()
-    for pid, ports in listening_ports_map(force=True).items():
+    listeners = listening_ports_map(force=True)
+    # A router-mode llama-server on a configured port runs each model in a child
+    # llama-server on a random port. That child is not an orphan: stopping it
+    # unloads a live model (Gemma on 8908 and Qwen on 8095 died at API restarts).
+    owners = {int(pid) for pid, ports in listeners.items() if any(int(p) in allowed for p in ports)}
+    for pid, ports in listeners.items():
         if pid == own_pid or not orphan_sweep_candidate(pid):
             continue
-        for port in ports:
-            if port in allowed:
-                continue
+        stray = [port for port in ports if port not in allowed]
+        if not stray:
+            continue
+        if owners and _parent_pid(pid) in owners:
+            continue
+        for port in stray:
             # Stop the stale listener only. Never unload models over HTTP here:
             # an unconfigured port can still be an endpoint some app is using
             # (that is exactly how the OneVoice embedding engine got dropped).

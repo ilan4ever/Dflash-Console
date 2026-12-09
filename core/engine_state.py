@@ -408,6 +408,18 @@ def restore_engines(*, cfg: dict[str, Any] | None = None) -> list[dict[str, Any]
                 if is_embedding_server(server) and api_url
                 else probe_models(api_url) if api_url else []
             )
+            if loaded and config.get('keep_models_loaded_on_exit') is True:
+                # The previous API kept its engines on exit (API restart): the
+                # model is still in use (agents, OneVoice), so keep it loaded.
+                note_engine_on(server_id)
+                results.append({
+                    'server_id': server_id,
+                    'action': 'adopted_loaded',
+                    'models': loaded,
+                    'release': {'success': True, 'unloaded': False, 'kept': True, 'models': loaded},
+                    **adopt,
+                })
+                continue
             if loaded:
                 release = release_gpu_checkpoints(server)
             else:

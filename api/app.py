@@ -789,6 +789,7 @@ class ServerPatch(BaseModel):
     load_settings: dict[str, Any] | None = None
     inference_settings: dict[str, Any] | None = None
     mmproj_path: str | None = None
+    tensor_split: str | None = Field(default=None, max_length=120)
 
 
 class ConfigPatch(BaseModel):
