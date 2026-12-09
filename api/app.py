@@ -528,6 +528,10 @@ def _start_background_tasks() -> None:
     import threading
 
     logger = logging.getLogger('uvicorn.error')
+    # Set when the orphan sweep + engine restore below is done; the keep-loaded
+    # speech model waits for it (loading during the restore got its worker
+    # killed mid-load on OMAN, 10 Dec 2026).
+    engine_restore_done = threading.Event()
 
     def run() -> None:
         time.sleep(1.0)
@@ -559,6 +563,8 @@ def _start_background_tasks() -> None:
                     logger.info('engine restore %s', row)
         except Exception as exc:
             logger.exception('engine restore failed: %s', exc)
+        finally:
+            engine_restore_done.set()
 
     threading.Thread(target=run, daemon=True, name='engine-restore').start()
 
@@ -569,8 +575,13 @@ def _start_background_tasks() -> None:
 
             if not keep_loaded_enabled() or not faster_whisper_adapter.is_installed():
                 return
-            result = faster_whisper_adapter.ensure_default_loaded('keep_loaded: Console start')
-            logger.info('faster-whisper keep-loaded start: %s', {k: result.get(k) for k in ('success', 'model', 'error')})
+            engine_restore_done.wait(timeout=180.0)
+            for attempt in range(1, 4):
+                result = faster_whisper_adapter.ensure_default_loaded(f'keep_loaded: Console start, try {attempt}')
+                logger.info('faster-whisper keep-loaded start: %s', {k: result.get(k) for k in ('success', 'model', 'error')})
+                if result.get('success'):
+                    break
+                time.sleep(5.0)
         except Exception as exc:
             logger.exception('faster-whisper keep-loaded start failed: %s', exc)
 
