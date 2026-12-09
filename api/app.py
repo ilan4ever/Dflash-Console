@@ -562,6 +562,20 @@ def _start_background_tasks() -> None:
 
     threading.Thread(target=run, daemon=True, name='engine-restore').start()
 
+    def load_keep_loaded_stt() -> None:
+        """Load faster-whisper's default model at start when it is set to stay loaded."""
+        try:
+            from core.runtimes.faster_whisper import faster_whisper_adapter, keep_loaded_enabled
+
+            if not keep_loaded_enabled() or not faster_whisper_adapter.is_installed():
+                return
+            result = faster_whisper_adapter.ensure_default_loaded('keep_loaded: Console start')
+            logger.info('faster-whisper keep-loaded start: %s', {k: result.get(k) for k in ('success', 'model', 'error')})
+        except Exception as exc:
+            logger.exception('faster-whisper keep-loaded start failed: %s', exc)
+
+    threading.Thread(target=load_keep_loaded_stt, daemon=True, name='stt-keep-loaded').start()
+
     def autostart_hf_engines() -> None:
         """Bring up installed HF engine workers that have an idle server mode.
 
@@ -1068,6 +1082,8 @@ class RuntimeInstallRequest(BaseModel):
 class RuntimeUnloadRequest(BaseModel):
     model_id: str | None = Field(default=None, max_length=200)
     ollama_model: str | None = Field(default=None, max_length=200)
+    # Unload a runtime set to stay loaded (faster-whisper keep_loaded) anyway.
+    force: bool = False
 
 
 class EmbedBatchRequest(BaseModel):
@@ -3458,6 +3474,11 @@ def runtime_unload(runtime_id: str, body: RuntimeUnloadRequest | None = None) ->
             payload['model_id'] = body.model_id
     if runtime_id == 'ollama':
         return {'success': True, 'runtime_id': runtime_id, **unload_fn(payload or None)}
+    if runtime_id == 'faster-whisper':
+        result = unload_fn(force=bool(body.force) if body is not None else False)
+        if not result.get('success'):
+            raise HTTPException(status_code=409, detail=result.get('error') or 'unload refused')
+        return {'success': True, 'runtime_id': runtime_id, **result}
     return {'success': True, 'runtime_id': runtime_id, **unload_fn()}
 
 
@@ -3536,7 +3557,11 @@ async def runtime_audio_transcriptions(
     audio = await file.read()
     if not audio:
         raise HTTPException(status_code=400, detail='empty audio file')
-    result = transcribe(
+    # May load the default model on demand (seconds): keep the event loop free.
+    from starlette.concurrency import run_in_threadpool
+
+    result = await run_in_threadpool(
+        transcribe,
         audio,
         filename=file.filename or 'audio.wav',
         language=language,
@@ -5597,7 +5622,16 @@ def server_stop(server_id: str) -> dict[str, Any]:
 @app.post('/api/gpu/processes/{pid}/unload')
 def gpu_process_unload(pid: int, body: GpuProcessUnload | None = None) -> dict[str, Any]:
     from core.gpu_processes import unload_external_gpu_process
+    from core.runtimes.faster_whisper import faster_whisper_adapter
 
+    # GPU clean-up must never drop the keep-loaded speech model (small; the
+    # phone's voice link depends on it).
+    fw = faster_whisper_adapter.health()
+    if fw.get('keep_loaded') and int(fw.get('pid') or 0) == int(pid):
+        raise HTTPException(
+            status_code=409,
+            detail='faster-whisper is set to stay loaded (keep_loaded); unload it from its runtime with force=true',
+        )
     payload = body.model_dump(exclude_none=True) if body else {}
     result = unload_external_gpu_process(
         int(pid),

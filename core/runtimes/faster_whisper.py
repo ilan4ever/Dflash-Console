@@ -102,6 +102,48 @@ def is_faster_whisper_dir(path: str | Path) -> bool:
     return False
 
 
+def _runtime_profile() -> dict[str, Any]:
+    """The faster-whisper entry of config.runtimes[] (empty when missing)."""
+    try:
+        from core.config import load_config
+
+        for entry in load_config().get('runtimes') or []:
+            if isinstance(entry, dict) and str(entry.get('runtime_id') or '') == RUNTIME_FASTER_WHISPER:
+                return dict(entry)
+    except Exception:
+        pass
+    return {}
+
+
+def keep_loaded_enabled(profile: dict[str, Any] | None = None) -> bool:
+    """``keep_loaded: true`` on the runtime entry: load at start, never auto-unload."""
+    entry = _runtime_profile() if profile is None else profile
+    return bool(entry.get('keep_loaded'))
+
+
+def default_model_path(profile: dict[str, Any] | None = None) -> str:
+    """Model directory to load when none is loaded.
+
+    ``default_model`` on the runtime entry wins; otherwise base.en under
+    ``models/whisper`` (small and fast, enough for phone voice notes).
+    """
+    entry = _runtime_profile() if profile is None else profile
+    candidates: list[Path] = []
+    configured = str(entry.get('default_model') or '').strip()
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    whisper_dir = ROOT / 'models' / 'whisper'
+    candidates.append(whisper_dir / 'Systran_faster-whisper-base.en')
+    try:
+        candidates.extend(sorted(p for p in whisper_dir.iterdir() if 'base.en' in p.name.lower()))
+    except OSError:
+        pass
+    for candidate in candidates:
+        if is_faster_whisper_dir(candidate):
+            return str(candidate.resolve())
+    return ''
+
+
 class FasterWhisperRuntimeAdapter:
     runtime_id = RUNTIME_FASTER_WHISPER
     modalities = (MODALITY_SPEECH_TO_TEXT,)
@@ -134,6 +176,8 @@ class FasterWhisperRuntimeAdapter:
             model = _ACTIVE_MODEL
             device = _DEVICE
             compute_type = _COMPUTE_TYPE
+            pid = _PROCESS.pid if running and _PROCESS is not None else 0
+        profile = _runtime_profile()
         return {
             'ok': True,
             'runtime_id': self.runtime_id,
@@ -144,6 +188,9 @@ class FasterWhisperRuntimeAdapter:
             'active_model': model,
             'device': device,
             'compute_type': compute_type,
+            'pid': pid,
+            'keep_loaded': keep_loaded_enabled(profile),
+            'default_model': default_model_path(profile),
             'bundle': str(FW_BUNDLE),
             'python': self.python(),
             'worker': str(FW_SERVER),
@@ -261,8 +308,30 @@ class FasterWhisperRuntimeAdapter:
             'api_url': f'http://{_HOST}:{port}',
         }
 
-    def unload(self) -> dict[str, Any]:
+    def ensure_default_loaded(self, reason: str = '') -> dict[str, Any]:
+        """Load the default model unless a model is already up (keep-loaded / on demand)."""
+        with _STATE_LOCK:
+            running = _PROCESS is not None and _PROCESS.poll() is None
+            ready = running and _PORT > 0 and bool(_ACTIVE_MODEL)
+            model = _ACTIVE_MODEL
+        if ready:
+            return {'success': True, 'already_loaded': True, 'model': model}
+        path = default_model_path()
+        if not path:
+            return {'success': False, 'error': 'no faster-whisper model found to load (set default_model on the runtime)'}
+        _log_line(f'loading default model {Path(path).name} ({reason or "on demand"})')
+        return self.load({'path': path})
+
+    def unload(self, force: bool = False) -> dict[str, Any]:
         global _ACTIVE_MODEL, _DEVICE, _COMPUTE_TYPE
+        if not force and keep_loaded_enabled():
+            _log_line('unload refused: faster-whisper is set to stay loaded (keep_loaded)')
+            return {
+                'success': False,
+                'kept_loaded': True,
+                'runtime_id': self.runtime_id,
+                'error': 'faster-whisper is set to stay loaded (keep_loaded); unload with force=true',
+            }
         self._request('POST', '/unload', {})
         with _STATE_LOCK:
             _ACTIVE_MODEL = ''
@@ -409,8 +478,15 @@ class FasterWhisperRuntimeAdapter:
         with _STATE_LOCK:
             running = _PROCESS is not None and _PROCESS.poll() is None
             port = _PORT
-        if not running or port <= 0:
-            return {'success': False, 'error': 'faster-whisper is not running (load a model first)'}
+        if not running or port <= 0 or not _ACTIVE_MODEL:
+            # Load the default model on demand instead of failing: phone voice
+            # notes must work right after a Console restart.
+            loaded = self.ensure_default_loaded('on demand: transcription request')
+            if not loaded.get('success'):
+                return {
+                    'success': False,
+                    'error': f"faster-whisper is not running and the default model did not load: {loaded.get('error') or 'unknown error'}",
+                }
         if not audio:
             return {'success': False, 'error': 'audio data is required'}
         headers = {'X-Response-Format': response_format or 'json'}
