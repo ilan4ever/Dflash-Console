@@ -52,7 +52,7 @@ _DEFAULT_SETTINGS: dict[str, Any] = {
     'language': '',
     'task': 'transcribe',
     'beam_size': 5,
-    'vad_filter': False,
+    'vad_filter': True,
     'temperature': 0.0,
     'cpu_threads': 0,
     'num_workers': 0,
@@ -142,6 +142,25 @@ def default_model_path(profile: dict[str, Any] | None = None) -> str:
         if is_faster_whisper_dir(candidate):
             return str(candidate.resolve())
     return ''
+
+
+def _option_headers(options: dict[str, Any] | None) -> dict[str, str]:
+    """Per-request STT settings as worker headers (unset values are skipped)."""
+    from urllib.parse import quote
+
+    opts = options or {}
+    headers: dict[str, str] = {}
+    if opts.get('vad_filter') is not None:
+        headers['X-Vad-Filter'] = 'true' if opts['vad_filter'] else 'false'
+    if opts.get('beam_size') is not None:
+        headers['X-Beam-Size'] = str(int(opts['beam_size']))
+    if opts.get('temperature') is not None:
+        headers['X-Temperature'] = str(float(opts['temperature']))
+    prompt = str(opts.get('prompt') or '').strip()
+    if prompt:
+        # Headers are latin-1 only; quote so Hebrew prompts survive.
+        headers['X-Prompt'] = quote(prompt[:800])
+    return headers
 
 
 class FasterWhisperRuntimeAdapter:
@@ -474,7 +493,11 @@ class FasterWhisperRuntimeAdapter:
         filename: str = 'audio.wav',
         language: str = '',
         response_format: str = 'json',
+        options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Transcribe ``audio``; ``options`` may override per request:
+        ``vad_filter`` (bool), ``beam_size`` (int), ``temperature`` (float),
+        ``prompt`` (str). Missing keys keep the loaded model's settings."""
         with _STATE_LOCK:
             running = _PROCESS is not None and _PROCESS.poll() is None
             port = _PORT
@@ -496,6 +519,7 @@ class FasterWhisperRuntimeAdapter:
             task = str(_PROFILE.get('task') or _DEFAULT_SETTINGS['task'])
         if task:
             headers['X-Task'] = task
+        headers.update(_option_headers(options))
         result = self._request('POST', '/transcribe', audio, headers=headers)
         if not result.get('success'):
             return result

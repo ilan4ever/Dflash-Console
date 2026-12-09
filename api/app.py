@@ -3184,7 +3184,7 @@ def runtimes_status() -> dict[str, Any]:
             'language': runtime.get('language') or '',
             'task': runtime.get('task') or 'transcribe',
             'beam_size': runtime.get('beam_size') or 5,
-            'vad_filter': runtime.get('vad_filter') is True,
+            'vad_filter': runtime.get('vad_filter') is not False,
             'temperature': runtime.get('temperature'),
             'cpu_threads': runtime.get('cpu_threads') or 0,
             'num_workers': runtime.get('num_workers') or 0,
@@ -3548,8 +3548,17 @@ async def runtime_audio_transcriptions(
     model: str = Form(default='whisper-1'),
     language: str = Form(default=''),
     response_format: str = Form(default='json'),
+    prompt: str = Form(default=''),
+    temperature: float | None = Form(default=None),
+    vad_filter: str = Form(default=''),
+    beam_size: int | None = Form(default=None),
 ) -> Any:
-    """Console-proxied OpenAI audio/transcriptions route (whisper-server)."""
+    """Console-proxied OpenAI audio/transcriptions route (whisper-server).
+
+    faster-whisper also takes per-request ``vad_filter``, ``beam_size``,
+    ``temperature`` and ``prompt`` (OpenAI's fields where they exist); unset
+    fields keep the runtime's settings.
+    """
     adapter = _require_runtime_adapter(runtime_id)
     transcribe = getattr(adapter, 'transcribe', None)
     if not callable(transcribe):
@@ -3560,12 +3569,29 @@ async def runtime_audio_transcriptions(
     # May load the default model on demand (seconds): keep the event loop free.
     from starlette.concurrency import run_in_threadpool
 
+    extra: dict[str, Any] = {}
+    options: dict[str, Any] = {}
+    vad_text = vad_filter.strip().lower()
+    if vad_text:
+        options['vad_filter'] = vad_text not in ('0', 'false', 'no', 'off')
+    if beam_size is not None:
+        options['beam_size'] = max(1, min(16, int(beam_size)))
+    if temperature is not None:
+        options['temperature'] = max(0.0, min(2.0, float(temperature)))
+    if prompt.strip():
+        options['prompt'] = prompt.strip()
+    if options:
+        import inspect
+
+        if 'options' in inspect.signature(transcribe).parameters:
+            extra['options'] = options
     result = await run_in_threadpool(
         transcribe,
         audio,
         filename=file.filename or 'audio.wav',
         language=language,
         response_format=response_format,
+        **extra,
     )
     if not result.get('success'):
         raise HTTPException(status_code=500, detail=result.get('error') or 'transcription failed')

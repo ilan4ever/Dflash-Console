@@ -1232,7 +1232,7 @@ def normalize_runtime(entry: dict[str, Any]) -> dict[str, Any]:
         'language': str(entry.get('language') or '').strip(),
         'task': str(entry.get('task') or 'transcribe').strip() or 'transcribe',
         'beam_size': max(1, min(16, int(entry.get('beam_size') or 5))),
-        'vad_filter': entry.get('vad_filter') is True,
+        'vad_filter': entry.get('vad_filter') is not False,  # on unless turned off (stops Whisper inventing words on silence)
         'temperature': max(0.0, min(2.0, float(entry.get('temperature') if entry.get('temperature') is not None else 0.0))),
         'cpu_threads': max(0, int(entry.get('cpu_threads') or 0)),
         'num_workers': max(0, int(entry.get('num_workers') or 0)),
