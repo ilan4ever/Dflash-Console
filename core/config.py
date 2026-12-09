@@ -1114,6 +1114,30 @@ def infer_server_profile(entry: dict[str, Any]) -> str:
     return 'gemma-chat'
 
 
+def normalize_tensor_split(raw: Any) -> str:
+    """Return a llama.cpp ``--tensor-split`` value ("0.5,0.5") or '' when invalid."""
+    if isinstance(raw, (list, tuple)):
+        parts = [str(item) for item in raw]
+    else:
+        parts = str(raw or '').replace(';', ',').split(',')
+    weights: list[float] = []
+    for part in parts:
+        text = part.strip()
+        if not text:
+            continue
+        try:
+            value = float(text)
+        except ValueError:
+            return ''
+        if value < 0 or value != value:
+            return ''
+        weights.append(value)
+    total = sum(weights)
+    if len(weights) < 2 or total <= 0:
+        return ''
+    return ','.join(f'{value / total:.4f}' for value in weights)
+
+
 def normalize_server(entry: dict[str, Any]) -> dict[str, Any]:
     port = int(entry.get('port') or 0)
     host = str(entry.get('host') or '127.0.0.1').strip() or '127.0.0.1'
@@ -1157,6 +1181,11 @@ def normalize_server(entry: dict[str, Any]) -> dict[str, Any]:
     mmproj_path = str(entry.get('mmproj_path') or '').strip()
     if mmproj_path:
         result['mmproj_path'] = mmproj_path
+    tensor_split = normalize_tensor_split(entry.get('tensor_split'))
+    if tensor_split:
+        # Per-engine layer split, used when gpu_device is 'auto' (e.g. keep a big
+        # model inside each GPU's memory cap instead of the 2:1 by-VRAM default).
+        result['tensor_split'] = tensor_split
     if entry.get('vision') is False:
         result['vision'] = False
     from core.model_presets import clamp_server_context_fields

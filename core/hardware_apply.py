@@ -34,6 +34,7 @@ def _desired_signature(
         gpus=gpus,
         hardware=cfg.get('hardware_settings'),
         context_size=entry.get('context_size'),
+        tensor_split=str(entry.get('tensor_split') or ''),
     )
     return _launch_signature(entry, launch, cfg=cfg)
 

@@ -94,6 +94,7 @@ def _loaded_engine_gpu_index(
         context_size=_guardrail_context_size(server),
         required_gb=estimated_gb,
         headroom_gb=_vram_headroom_gb(cfg),
+        tensor_split=str(server.get('tensor_split') or ''),
     )
     return int(launch.get('main_gpu') or 0)
 
@@ -349,6 +350,7 @@ def _load_plan(server: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         context_size=context,
         required_gb=gpu_weights_gb + gpu_kv_gb,
         headroom_gb=headroom,
+        tensor_split=str(server.get('tensor_split') or ''),
     )
     selected = {
         int(item['index']): item

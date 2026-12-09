@@ -280,6 +280,7 @@ def write_server_preset(
         hardware=(cfg or {}).get('hardware_settings'),
         context_size=server.get('context_size'),
         required_gb=required_gb,
+        tensor_split=str(server.get('tensor_split') or ''),
     )
     cache_k, cache_v = server_cache_types(server, preset_profile)
     hardware = normalize_hardware_settings((cfg or {}).get('hardware_settings'))
