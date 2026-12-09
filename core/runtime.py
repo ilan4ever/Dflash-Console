@@ -829,6 +829,7 @@ def _build_embedding_server_status(
         gpus=gpus,
         hardware=(cfg or {}).get('hardware_settings'),
         context_size=entry.get('context_size'),
+        tensor_split=str(entry.get('tensor_split') or ''),
     )
     gpu_display = format_gpu_assignment(str(entry.get('gpu_device') or 'auto'), launch, gpus)
     configured_model_id = str(entry.get('model_id') or '').strip()
@@ -1218,6 +1219,7 @@ def build_server_status(
         gpus=gpus,
         hardware=(cfg or {}).get('hardware_settings'),
         context_size=server.get('context_size'),
+        tensor_split=str(server.get('tensor_split') or ''),
     )
     engine_on = server.get('engine_on') is True
     if open_ports is not None:

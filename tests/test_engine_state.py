@@ -313,3 +313,28 @@ def test_restore_adopted_idle_engine_clears_stale_caller(config_file: Path, monk
     row = json.loads(config_file.read_text(encoding='utf-8'))['servers'][0]
     assert row.get('loaded_by', '') == ''
     assert 'component_key' not in row
+
+
+def test_restore_keeps_loaded_checkpoint_when_keep_on_exit(config_file: Path, monkeypatch: pytest.MonkeyPatch):
+    """API restart with keep_models_loaded_on_exit: a loaded model stays loaded."""
+    saved = json.loads(config_file.read_text(encoding='utf-8'))
+    saved['keep_models_loaded_on_exit'] = True
+    config_file.write_text(json.dumps(saved), encoding='utf-8')
+    monkeypatch.setattr(engine_state, 'tcp_port_open', lambda host, port: True)
+    monkeypatch.setattr(engine_state, 'probe_models', lambda api_url: ['demo-model'])
+    monkeypatch.setattr(
+        'core.server_boot.adopt_running_engine',
+        lambda *args, **kwargs: {'success': True, 'adopted': True},
+    )
+    release_calls: list[str] = []
+    monkeypatch.setattr(
+        engine_state,
+        'release_gpu_checkpoints',
+        lambda *args, **kwargs: release_calls.append('release') or {'unloaded': True},
+    )
+
+    results = engine_state.restore_engines()
+    assert results[0]['action'] == 'adopted_loaded'
+    assert results[0]['models'] == ['demo-model']
+    assert release_calls == []
+    assert json.loads(config_file.read_text(encoding='utf-8'))['servers'][0]['engine_on'] is True

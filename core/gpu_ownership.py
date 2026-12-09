@@ -84,6 +84,7 @@ def _requested_gpu_indices(
         gpus=gpus,
         hardware=cfg.get('hardware_settings'),
         context_size=candidate.get('context_size'),
+        tensor_split=str(candidate.get('tensor_split') or ''),
     )
     main = int(launch.get('main_gpu') or 0)
     if str(launch.get('split_mode') or 'none') == 'layer':

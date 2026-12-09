@@ -259,11 +259,16 @@ def resolve_auto_gpu_launch(
     context_size: int | None = None,
     required_gb: float | None = None,
     headroom_gb: float = VRAM_HEADROOM_GB,
+    tensor_split: str = '',
 ) -> dict[str, Any]:
     hw = normalize_hardware_settings(hardware)
     devices = _filter_enabled_gpus(list(gpus or query_gpu_devices()), hw)
     if not devices:
         return {'main_gpu': 0, 'split_mode': 'none', 'tensor_split': ''}
+
+    fixed = _fixed_split_launch(devices, tensor_split)
+    if fixed is not None:
+        return fixed
 
     main_gpu = _pick_single_gpu(
         devices,
@@ -304,6 +309,25 @@ def resolve_auto_gpu_launch(
     }
 
 
+def _fixed_split_launch(devices: list[dict[str, Any]], tensor_split: str) -> dict[str, Any] | None:
+    """Honor an engine's own tensor split when it names every enabled GPU."""
+    from core.config import normalize_tensor_split
+
+    split = normalize_tensor_split(tensor_split)
+    if not split or len(devices) < 2:
+        return None
+    weights = [float(part) for part in split.split(',')]
+    by_index = sorted(devices, key=lambda item: int(item['index']))
+    if len(weights) != len(by_index):
+        return None
+    if sum(1 for weight in weights if weight > 0) < 2:
+        only = by_index[max(range(len(weights)), key=lambda i: weights[i])]
+        return {'main_gpu': int(only['index']), 'split_mode': 'none', 'tensor_split': ''}
+    # The draft model and mmproj go to the main GPU: the one with the largest share.
+    main = by_index[max(range(len(weights)), key=lambda i: weights[i])]
+    return {'main_gpu': int(main['index']), 'split_mode': 'layer', 'tensor_split': split}
+
+
 def resolve_role_gpu_launch_params(
     gpu_device: str | None,
     *,
@@ -313,6 +337,7 @@ def resolve_role_gpu_launch_params(
     context_size: int | None = None,
     required_gb: float | None = None,
     headroom_gb: float = VRAM_HEADROOM_GB,
+    tensor_split: str = '',
 ) -> dict[str, Any]:
     raw = str(gpu_device or 'auto').strip().lower()
     if raw in ('', 'auto', 'automatic'):
@@ -323,6 +348,7 @@ def resolve_role_gpu_launch_params(
             context_size=context_size,
             required_gb=required_gb,
             headroom_gb=headroom_gb,
+            tensor_split=tensor_split,
         )
         return {
             'gpu_device': 'auto',
