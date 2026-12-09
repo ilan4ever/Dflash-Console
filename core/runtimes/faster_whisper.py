@@ -87,6 +87,15 @@ def _tcp_open(host: str, port: int, *, timeout: float = 1.0) -> bool:
         return False
 
 
+def _is_our_worker(host: str, port: int, *, timeout: float = 1.0) -> bool:
+    """True when ``host:port`` answers /health as the faster-whisper worker."""
+    try:
+        with urllib.request.urlopen(f'http://{host}:{int(port)}/health', timeout=timeout) as resp:
+            return 'DFlashFasterWhisper' in str(resp.headers.get('Server') or '')
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return False
+
+
 def is_faster_whisper_dir(path: str | Path) -> bool:
     """True when ``path`` is a directory containing a faster-whisper ``model.bin``."""
     try:
@@ -374,12 +383,12 @@ class FasterWhisperRuntimeAdapter:
             return {'success': True, 'port': port}
         return self._start_server()
 
-    def _start_server(self) -> dict[str, Any]:
+    def _start_server(self, attempt: int = 1) -> dict[str, Any]:
         global _PROCESS, _PORT
         self._terminate()
         if not self.is_installed():
             return {'success': False, 'error': 'faster-whisper runtime is not installed'}
-        port = int(_PROFILE.get('port') or 0)
+        port = int(_PROFILE.get('port') or 0) if attempt == 1 else 0
         if port <= 0:
             port = suggest_runtime_port()
         host = '127.0.0.1'
@@ -409,7 +418,10 @@ class FasterWhisperRuntimeAdapter:
 
         deadline = time.monotonic() + 45.0
         while time.monotonic() < deadline:
-            if _tcp_open(host, port):
+            # The port must answer as *our* worker: at Console start another
+            # runtime (transformers) can pick the same free port a moment
+            # earlier; then our worker fails to bind and exits.
+            if proc.poll() is None and _is_our_worker(host, port):
                 with _STATE_LOCK:
                     _PROCESS = proc
                     _PORT = port
@@ -423,6 +435,9 @@ class FasterWhisperRuntimeAdapter:
         except OSError:
             pass
         _log_line(f'faster-whisper worker failed to become ready (port {port})')
+        if attempt < 3:
+            # Port taken by someone else in the meantime: try the next free one.
+            return self._start_server(attempt + 1)
         return {'success': False, 'error': f'faster-whisper worker did not become ready on port {port}'}
 
     def _terminate(self) -> None:

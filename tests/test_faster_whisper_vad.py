@@ -57,3 +57,41 @@ def test_transcribe_sends_option_headers(monkeypatch) -> None:
     assert sent['X-Vad-Filter'] == 'true'
     assert sent['X-Beam-Size'] == '1'
     assert sent['X-Language'] == 'en'
+
+
+def test_start_server_moves_on_when_port_answers_as_someone_else(monkeypatch, tmp_path) -> None:
+    """At Console start another runtime can grab the suggested port first."""
+    ports = iter([8910, 8911])
+    started: list[list[str]] = []
+
+    class _Proc:
+        pid = 4242
+
+        def __init__(self, cmd, **_kwargs):
+            started.append(cmd)
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            pass
+
+    # Record the globals first so teardown puts them back (the adapter sets them).
+    monkeypatch.setattr(fw_mod, '_PROCESS', None)
+    monkeypatch.setattr(fw_mod, '_PORT', 0)
+    monkeypatch.setattr(fw_mod, 'LOG_DIR', tmp_path)
+    monkeypatch.setattr(fw_mod, 'FW_LOG', tmp_path / 'fw.log')
+    monkeypatch.setattr(fw_mod, '_PROFILE', {})
+    monkeypatch.setattr(fw_mod, 'suggest_runtime_port', lambda: next(ports))
+    monkeypatch.setattr(fw_mod.subprocess, 'Popen', _Proc)
+    monkeypatch.setattr(fw_mod, '_is_our_worker', lambda host, port, **_k: port == 8911)
+    monkeypatch.setattr(fw_mod.time, 'sleep', lambda _s: None)
+    clock = iter(float(i) for i in range(0, 10_000, 10))
+    monkeypatch.setattr(fw_mod.time, 'monotonic', lambda: next(clock))
+    adapter = fw_mod.FasterWhisperRuntimeAdapter()
+    monkeypatch.setattr(adapter, 'is_installed', lambda: True)
+    monkeypatch.setattr(adapter, '_terminate', lambda: None)
+
+    result = adapter._start_server()
+    assert result == {'success': True, 'port': 8911}
+    assert [cmd[cmd.index('--port') + 1] for cmd in started] == ['8910', '8911']
