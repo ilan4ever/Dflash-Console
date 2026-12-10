@@ -1,3 +1,7 @@
+import sys
+
+import pytest
+
 from core.gpu_process_memory_windows import apply_windows_process_vram, lookup_windows_process_vram_gb
 
 
@@ -33,6 +37,7 @@ def test_match_luids_to_gpus_separates_boards_that_share_phys_0():
     assert assigned['luid_titan'] == 1
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='per-process VRAM from Windows GPU counters')
 def test_apply_windows_process_vram_enriches_missing_rows(monkeypatch):
     monkeypatch.setattr(
         'core.gpu_process_memory_windows.query_windows_process_gpu_bytes',
@@ -49,6 +54,7 @@ def test_apply_windows_process_vram_enriches_missing_rows(monkeypatch):
     assert processes[2].get('vram_gb') is None
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='per-process VRAM from Windows GPU counters')
 def test_apply_windows_process_vram_includes_sub_10mb(monkeypatch):
     monkeypatch.setattr(
         'core.gpu_process_memory_windows.query_windows_process_gpu_bytes',

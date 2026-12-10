@@ -18,6 +18,7 @@ from core.dflash_generation import (
 from core.local_models import list_local_models
 from core.model_presets import infer_profile_from_path, model_id_from_path
 from core.gguf_meta import read_gguf_metadata
+from core.platform_paths import any_path
 
 _PARAM_RE = re.compile(r'(\d+(?:\.\d+)?)\s*[Bb]', re.I)
 _QUANT_RE = re.compile(r'Q\d[_A-Z0-9]+|F16|BF16|IQ\d_[A-Z0-9]+', re.I)
@@ -168,13 +169,13 @@ def preflight_dflash_pair(
 
 
 def is_accelerator_path(path: str | Path) -> bool:
-    text = Path(path).name.lower()
+    text = any_path(path).name.lower()
     return bool(_DFLASH_RE.search(text))
 
 
 def stack_target_block_reason(path: str | Path) -> dict[str, str] | None:
     """Why a GGUF cannot become a DFlash stack target — distinct from accelerators."""
-    text = Path(path).name.lower()
+    text = any_path(path).name.lower()
     if not text.endswith('.gguf'):
         return None
     if text.startswith('mmproj') or '.mmproj' in text:

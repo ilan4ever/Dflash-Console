@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import core.runtimes.stt as stt_mod
@@ -16,7 +17,7 @@ def test_adapter_registered_in_registry():
     assert adapter.runtime_id == RUNTIME_STT
     assert adapter.modalities == (MODALITY_SPEECH_TO_TEXT,)
     assert adapter.execution_mode == EXECUTION_MODE_SERVER
-    assert 'runtimes\\stt\\whisper-server' in adapter.process_identity_tokens
+    assert os.path.join('runtimes', 'stt', 'whisper-server') in adapter.process_identity_tokens
     assert adapter.openai_routes() == ['/v1/audio/transcriptions']
 
 
@@ -52,7 +53,7 @@ def test_write_manifest_records_runtime(monkeypatch, tmp_path: Path):
 def test_process_identity_token_is_path_specific_not_bare_name():
     # Sandbox guarantee: the token must not match a foreign whisper process by
     # bare name; it must be a path-segment of our own binary only.
-    assert 'runtimes\\stt\\whisper-server' in stt_mod.STT_PROCESS_TOKEN
+    assert os.path.join('runtimes', 'stt', 'whisper-server') in stt_mod.STT_PROCESS_TOKEN
     assert stt_mod.STT_PROCESS_TOKEN.startswith('runtimes')
 
 

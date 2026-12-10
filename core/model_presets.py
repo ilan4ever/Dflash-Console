@@ -14,6 +14,7 @@ from core.config import (
 from core.dflash_generation import infer_dflash_generation, spec_draft_n_max
 from core.gpu_devices import resolve_role_gpu_launch_params
 from core.model_stack import resolve_model_stack
+from core.platform_paths import any_path
 
 ROOT = Path(__file__).resolve().parent.parent
 PRESET_DIR = ROOT / 'logs' / 'presets'
@@ -206,7 +207,7 @@ def _kv_offload_enabled(server: dict[str, Any], hardware: dict[str, Any]) -> boo
 
 
 def infer_profile_from_path(path: str | Path) -> str:
-    name = Path(path).name.lower()
+    name = any_path(path).name.lower()
     if 'translategemma' in name:
         return 'translategemma'
     if 'qwen' in name or 'deepseek' in name:
@@ -219,7 +220,7 @@ def infer_profile_from_path(path: str | Path) -> str:
 
 
 def model_id_from_path(path: str | Path) -> str:
-    stem = Path(path).stem
+    stem = any_path(path).stem
     return stem.replace('_', '-').lower()[:80]
 
 

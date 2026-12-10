@@ -3,9 +3,20 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 
 IS_WINDOWS = sys.platform == 'win32'
+
+
+def any_path(text: str | Path) -> PurePath:
+    """A path that splits on either separator.
+
+    Windows paths (``C:\\models\\x.gguf``) can reach a Linux Console from a
+    remote node or an old config; ``Path(...).name`` there would return the
+    whole string. Only for reading names, not for opening files.
+    """
+    raw = str(text or '')
+    return PureWindowsPath(raw) if '\\' in raw else Path(raw)
 
 
 def venv_python(venv: Path) -> Path:

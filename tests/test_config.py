@@ -384,7 +384,9 @@ class ConfigTests(unittest.TestCase):
             {'path': r'C:\models\whisper\w.gguf', 'modality': 'speech-to-text', 'runtime_id': 'stt'},
             {'path': r'C:\models\llm\l.gguf', 'modality': 'llm', 'runtime_id': 'llama-server', 'server_id': 'srv'},
         ]
-        with patch('api.app.list_local_models', return_value={'models': rows}):
+        # Cloud provider rows come from this machine's config.json; not tested here.
+        with patch('api.app.list_local_models', return_value={'models': rows}), \
+                patch('core.api_providers.catalog_rows_for_providers', return_value=[]):
             payload = models_catalog()
         routes = {m['path']: m['load_route'] for m in payload['models']}
         self.assertEqual(routes[r'C:\models\whisper\w.gguf']['path'], '/api/models/load')
@@ -401,6 +403,8 @@ class ConfigTests(unittest.TestCase):
 
         return SimpleNamespace(headers=_Headers())
 
+    # The engines-off guard reads this machine's config.json; not what is tested here.
+    @patch('api.app._ensure_api_pipeline_armed', new=lambda *args, **kwargs: None)
     def test_model_load_404_for_unknown_path(self):
         from fastapi import HTTPException
 
@@ -413,6 +417,8 @@ class ConfigTests(unittest.TestCase):
                 model_load(ModelLoadRequest(path=r'Z:\unknown\model.gguf'), self._mock_request())
         self.assertEqual(ctx.exception.status_code, 404)
 
+    # The engines-off guard reads this machine's config.json; not what is tested here.
+    @patch('api.app._ensure_api_pipeline_armed', new=lambda *args, **kwargs: None)
     def test_model_load_dispatches_stt(self):
         from types import SimpleNamespace
 
@@ -429,6 +435,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(result['runtime_id'], 'stt')
         ga.assert_called_once_with('stt')
 
+    # The engines-off guard reads this machine's config.json; not what is tested here.
+    @patch('api.app._ensure_api_pipeline_armed', new=lambda *args, **kwargs: None)
     def test_model_load_dispatches_llama(self):
         from types import SimpleNamespace
 
@@ -449,6 +457,8 @@ class ConfigTests(unittest.TestCase):
         load_fn.assert_called_once()
         self.assertEqual(load_fn.call_args.kwargs.get('model_path'), llm_path)
 
+    # The engines-off guard reads this machine's config.json; not what is tested here.
+    @patch('api.app._ensure_api_pipeline_armed', new=lambda *args, **kwargs: None)
     def test_model_load_returns_already_loaded_without_vram_block(self):
         from api.app import ModelLoadRequest, model_load
 
@@ -557,8 +567,9 @@ class ConfigTests(unittest.TestCase):
             'ui_port': 8900,
             'gateway_server_id': 'gemma-12b-ar',
             'servers': [
-                {'id': 'gemma-31b-dflash', 'enabled': True, 'port': 8091},
-                {'id': 'gemma-12b-ar', 'enabled': True, 'port': 8301},
+                # model_id: advertised even without the GGUF on this machine.
+                {'id': 'gemma-31b-dflash', 'enabled': True, 'port': 8091, 'model_id': 'gemma-4-31b-it'},
+                {'id': 'gemma-12b-ar', 'enabled': True, 'port': 8301, 'model_id': 'gemma-4-12b-it-qat'},
                 {'id': 'nomic-embed', 'enabled': True, 'port': 8891, 'engine_mode': 'embedding'},
             ],
         }
@@ -571,7 +582,8 @@ class ConfigTests(unittest.TestCase):
             'ui_port': 8900,
             'gateway_server_id': '',
             'servers': [
-                {'id': 'gemma-31b-dflash', 'enabled': True, 'port': 8091},
+                # model_id: advertised even without the GGUF on this machine.
+                {'id': 'gemma-31b-dflash', 'enabled': True, 'port': 8091, 'model_id': 'gemma-4-31b-it'},
                 {'id': 'nomic-embed', 'enabled': True, 'port': 8891, 'engine_mode': 'embedding'},
             ],
         }

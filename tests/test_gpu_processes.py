@@ -1,5 +1,6 @@
 import http.client
 import json
+import sys
 import time
 
 import pytest
@@ -323,6 +324,7 @@ def test_other_gpu_label_uses_structured_onevoice_component():
     assert app_label == 'OneVoice App/API'
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='reads process details with PowerShell (Windows only)')
 def test_fetch_process_details_powershell_uses_one_process_table(monkeypatch):
     captured: list[str] = []
 
@@ -545,6 +547,7 @@ def test_resolve_external_model_name_speak_stt_websocket_ready(monkeypatch):
     assert name == 'small.en'
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Echo (speak_stt.py) is a Windows desktop app')
 def test_speak_stt_log_paths_prefers_script_tree():
     command_line = (
         r'C:\Users\me\AppData\Roaming\onevoice-speak-dev\models\stt\runtime\.venv\Scripts\python.exe -u '
@@ -556,6 +559,7 @@ def test_speak_stt_log_paths_prefers_script_tree():
     assert any('OneVoiceSpeak' in str(path) for path in paths)
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Echo (speak_stt.py) is a Windows desktop app')
 def test_read_speak_stt_active_model_uses_dev_log(tmp_path):
     gpu_processes._STT_MODEL_CACHE.clear()
     tools = tmp_path / 'Speak-OneVoice' / 'tools'
@@ -638,6 +642,7 @@ def test_build_external_card_app_worker_ready_when_probe_times_out(monkeypatch):
     assert card['component_label'] == 'OneVoice Hermes STT'
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Echo (speak_stt.py) is a Windows desktop app')
 def test_build_external_card_speak_stt_loading_with_named_log(tmp_path, monkeypatch):
     gpu_processes._STT_MODEL_CACHE.clear()
     tools = tmp_path / 'Speak-OneVoice' / 'tools'
@@ -988,6 +993,8 @@ def test_external_card_path_missing(tmp_path):
 
 
 def test_unload_external_requires_current_approved_gpu_process(monkeypatch):
+    # The kill is mocked: taskkill on Windows (below), os.kill elsewhere.
+    monkeypatch.setattr(gpu_processes.os, 'kill', lambda *_args: None)
     monkeypatch.setattr(
         gpu_processes,
         'query_compute_apps',
@@ -1084,6 +1091,8 @@ def test_unload_external_uses_main_lmstudio_api_for_worker_card(monkeypatch):
 
 
 def test_unload_external_kills_worker_after_api_key_failure(monkeypatch):
+    # The kill is mocked: taskkill on Windows (below), os.kill elsewhere.
+    monkeypatch.setattr(gpu_processes.os, 'kill', lambda *_args: None)
     monkeypatch.setattr(
         gpu_processes,
         'query_compute_apps',
@@ -1132,6 +1141,8 @@ def test_unload_external_rejects_unknown_pid(monkeypatch):
 
 
 def test_unload_external_kills_python_stt_worker(monkeypatch):
+    # The kill is mocked: taskkill on Windows (below), os.kill elsewhere.
+    monkeypatch.setattr(gpu_processes.os, 'kill', lambda *_args: None)
     monkeypatch.setattr(
         gpu_processes,
         'query_compute_apps',
@@ -1160,6 +1171,8 @@ def test_unload_external_kills_python_stt_worker(monkeypatch):
 
 
 def test_unload_external_kills_cached_python_card(monkeypatch):
+    # The kill is mocked: taskkill on Windows (below), os.kill elsewhere.
+    monkeypatch.setattr(gpu_processes.os, 'kill', lambda *_args: None)
     monkeypatch.setattr(
         gpu_processes,
         'query_compute_apps',
@@ -1306,6 +1319,7 @@ def test_build_external_card_ai_tools_transcribe_without_vram():
     assert card['model_kind'] == 'stt'
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='AI-Tools STT runs in a Windows env (scraper python.exe)')
 def test_resolve_ai_tools_stt_model_path_uses_sibling_models(tmp_path):
     ai_root = tmp_path / 'AI-Tools'
     ai_root.mkdir()
@@ -1327,6 +1341,7 @@ def test_resolve_ai_tools_stt_model_path_uses_sibling_models(tmp_path):
     assert size is not None and size > 0
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='AI-Tools STT runs in a Windows env (scraper python.exe)')
 def test_build_external_card_ai_tools_transcribe_includes_disk_size(tmp_path):
     ai_root = tmp_path / 'AI-Tools'
     ai_root.mkdir()
@@ -1905,6 +1920,7 @@ def test_build_external_card_skips_console_owned_engine(monkeypatch):
     assert card is None
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='taskkill access-denied path (Windows only)')
 def test_kill_external_pid_reports_permission_problem(monkeypatch):
     class _Proc:
         returncode = 1
@@ -1997,6 +2013,7 @@ def test_parent_router_unload_uses_the_parent_router_api(monkeypatch):
     assert calls["model_id"] == "underdog-saluki-27b-1.0-iq2-mix"
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='WMI terminate fallback (Windows only)')
 def test_kill_external_pid_falls_back_to_wmi_terminate(monkeypatch):
     class _Proc:
         returncode = 1
