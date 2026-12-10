@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from core.gpu_devices import format_gpu_display_name
+from core.gpu_lock import mark_reserved
 
 _cpu_process_load_last: dict[str, float] | None = None
 _cpu_load_smoothed: float | None = None
@@ -257,7 +258,7 @@ def get_system_stats_payload() -> dict[str, Any]:
         'ram_percent': ram_percent,
         'ram_used_gb': ram_used_gb,
         'ram_total_gb': ram_total_gb,
-        'gpus': gpus,
+        'gpus': mark_reserved(gpus),
     }
 
 

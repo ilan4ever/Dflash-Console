@@ -5109,3 +5109,6 @@ body.lm-resizing-hf-search .lm-search-split-handle {
   overflow-wrap: anywhere;
   user-select: all;
 }
+
+.lm-engine-gpu-locked { font-size: 0.85em; white-space: nowrap; color: #d9b46a; }
+.lm-hw-gpu-reserved { color: #d9b46a; }

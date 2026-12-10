@@ -604,6 +604,11 @@ def normalize_hardware_settings(raw: Any) -> dict[str, Any]:
         ),
         'desktop_vram_reserve_gb': max(0.0, desktop_reserve_gb),
         'gpu_relief_enabled': raw.get('gpu_relief_enabled') is not False,
+        'reserved_gpu_indices': sorted({
+            int(item) for item in (raw.get('reserved_gpu_indices') or [])
+            if str(item).strip().isdigit()
+        }),
+        'reserved_gpu_label': str(raw.get('reserved_gpu_label') or '').strip()[:40],
         'gpu_ownership_policy': ownership_policy,
     }
 
@@ -1188,6 +1193,8 @@ def normalize_server(entry: dict[str, Any]) -> dict[str, Any]:
         result['tensor_split'] = tensor_split
     if entry.get('vision') is False:
         result['vision'] = False
+    if entry.get('gpu_locked') is True:
+        result['gpu_locked'] = True
     from core.model_presets import clamp_server_context_fields
 
     result = clamp_server_context_fields(result)

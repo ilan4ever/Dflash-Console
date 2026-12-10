@@ -8,6 +8,7 @@ import sys
 from typing import Any
 
 from core.config import DEFAULT_HARDWARE_SETTINGS, normalize_hardware_settings
+from core.gpu_lock import RESERVED_MAX_MODEL_GB, reserved_gpus
 
 VRAM_HEADROOM_GB = 1.0
 MAX_GPU_INDEX = 128
@@ -266,6 +267,24 @@ def resolve_auto_gpu_launch(
     if not devices:
         return {'main_gpu': 0, 'split_mode': 'none', 'tensor_split': ''}
 
+    # Reserved cards only take models up to RESERVED_MAX_MODEL_GB.
+    all_devices = devices
+    reserved = reserved_gpus(hw)
+    size_hint = float(required_gb) if required_gb and required_gb > 0 else estimate_model_vram_gb(
+        model_id,
+        context_size=context_size,
+    )
+    if reserved and size_hint > RESERVED_MAX_MODEL_GB:
+        free_devices = [item for item in devices if int(item['index']) not in reserved]
+        if free_devices:
+            devices = free_devices
+            tensor_split = _split_without_reserved(all_devices, tensor_split, reserved)
+    if len(devices) < len(all_devices):
+        launch = _fixed_split_launch(all_devices, tensor_split)
+        if launch is not None:
+            return launch
+        tensor_split = ''
+
     fixed = _fixed_split_launch(devices, tensor_split)
     if fixed is not None:
         return fixed
@@ -302,11 +321,28 @@ def resolve_auto_gpu_launch(
         if free_pref is None or float(free_pref) >= budget:
             return {'main_gpu': main_gpu, 'split_mode': 'none', 'tensor_split': ''}
     weights = balanced_split_weights(by_index, strategy, needed)
+    share = {int(item['index']): weight for item, weight in zip(by_index, weights)}
     return {
         'main_gpu': main_gpu,
         'split_mode': 'layer',
-        'tensor_split': ','.join(f'{weight:.4f}' for weight in weights),
+        'tensor_split': ','.join(
+            f'{share.get(int(item["index"]), 0.0):.4f}'
+            for item in sorted(all_devices, key=lambda item: item['index'])
+        ),
     }
+
+
+def _split_without_reserved(devices: list[dict[str, Any]], tensor_split: str, reserved: set[int]) -> str:
+    """An engine's own tensor split with the reserved cards' share set to zero."""
+    from core.config import normalize_tensor_split
+
+    split = normalize_tensor_split(tensor_split)
+    by_index = sorted(devices, key=lambda item: int(item['index']))
+    weights = [float(part) for part in split.split(',')] if split else []
+    if len(weights) != len(by_index):
+        return ''
+    kept = [0.0 if int(item['index']) in reserved else weight for item, weight in zip(by_index, weights)]
+    return normalize_tensor_split(kept)
 
 
 def _fixed_split_launch(devices: list[dict[str, Any]], tensor_split: str) -> dict[str, Any] | None:
@@ -400,5 +436,7 @@ def format_gpu_assignment(gpu_device: str, launch: dict[str, Any], gpus: list[di
 
 
 def get_gpu_devices_payload() -> dict[str, Any]:
-    devices = query_gpu_devices()
+    from core.gpu_lock import mark_reserved
+
+    devices = mark_reserved(query_gpu_devices())
     return {'success': True, 'gpus': devices, 'count': len(devices)}

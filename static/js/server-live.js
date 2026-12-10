@@ -4780,9 +4780,15 @@
       ...gpus.filter((gpu) => /^\d+$/.test(String(gpu.index))).map((gpu) => {
         const index = String(gpu.index);
         const name = gpu.display_name || gpu.name || `GPU ${index}`;
-        return `<option value="${escapeHtml(index)}"${selected === index ? ' selected' : ''}>${escapeHtml(name)}</option>`;
+        const kept = gpu.reserved_for ? ` (reserved: ${gpu.reserved_for})` : '';
+        return `<option value="${escapeHtml(index)}"${selected === index ? ' selected' : ''}>${escapeHtml(name + kept)}</option>`;
       }),
     ].join('');
+    if (server.gpu_locked) {
+      const pinned = gpus.find((gpu) => String(gpu.index) === selected);
+      const label = pinned?.display_name || pinned?.name || `GPU ${selected}`;
+      return `<span class="lm-engine-gpu-locked" title="This engine is locked to this card. The Console never moves it.">🔒 ${escapeHtml(label)}</span>`;
+    }
     return `<select class="lm-select small lm-engine-gpu-pick" data-action="gpu-device-pick" data-gpu-server-id="${escapeHtml(server.id)}" aria-label="GPU for ${escapeHtml(row?.label || server.label || 'model')}" title="Default GPU for this engine card. Auto keeps the existing smart GPU selection.">${options}</select>`;
   }
 
@@ -6136,9 +6142,11 @@
       gpuSel.innerHTML = '<option value="auto">Automatic</option>' + gpus
         .filter((g) => /^\d+$/.test(String(g.index)))
         .map((g) => (
-          `<option value="${g.index}"${String(server.gpu_device) === String(g.index) ? ' selected' : ''}>${escapeHtml(g.display_name || g.name)}</option>`
+          `<option value="${g.index}"${String(server.gpu_device) === String(g.index) ? ' selected' : ''}>${escapeHtml((g.display_name || g.name) + (g.reserved_for ? ` (reserved: ${g.reserved_for})` : ''))}</option>`
         ))
         .join('');
+      gpuSel.disabled = server.gpu_locked === true;
+      gpuSel.title = server.gpu_locked ? 'Locked: this engine always runs on this card.' : '';
     }
     fillInspectorLoadSettings(server);
     fillLlamaSettingsForm(server);
