@@ -448,7 +448,7 @@ class ConfigTests(unittest.TestCase):
             {'path': llm_path, 'modality': 'llm', 'runtime_id': 'llama-server'},
         ]}):
             with patch('core.catalog_load.list_servers', return_value=[server_entry]):
-                with patch('core.memory_guardrails.assess_load', return_value={'level': 'ok'}):
+                with patch('core.catalog_load.assess_load', return_value={'level': 'ok'}):
                     with patch('core.catalog_load.load_server_checkpoint', return_value={'success': True, 'loaded': True}) as load_fn:
                         result = model_load(ModelLoadRequest(path=llm_path), self._mock_request({'X-DFlash-Client': 'Test'}))
         self.assertTrue(result['success'])
