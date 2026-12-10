@@ -2195,7 +2195,9 @@ def _is_accelerator_only_row(row: dict[str, Any]) -> bool:
     from core.stack_match import is_accelerator_path
 
     path = str(row.get('path') or row.get('filename') or '')
-    name = str(row.get('filename') or Path(path).name or '')
+    from core.platform_paths import any_path
+
+    name = str(row.get('filename') or any_path(path).name or '')
     if not name:
         name = str(row.get('label') or '')
     if is_accelerator_path(path) or is_accelerator_path(name):

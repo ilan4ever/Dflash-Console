@@ -247,7 +247,12 @@ def resolve_mmproj_path(server: dict[str, Any], *, cfg: dict[str, Any] | None = 
     if not target_path:
         from core.model_stack import resolve_model_stack
 
-        stack = resolve_model_stack(server, cfg=config)
+        try:
+            stack = resolve_model_stack(server, cfg=config)
+        except (OSError, ValueError):
+            # Model file missing (e.g. no nomic embedding on this machine):
+            # no mmproj, instead of breaking the gateway's model list.
+            stack = []
         target = next((row for row in stack if row.get('role') == 'target'), None)
         target_path = str(target.get('path') or '') if target else ''
     if target_path and _is_allowed_model_path(Path(target_path), config):

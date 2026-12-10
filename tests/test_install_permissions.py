@@ -1,5 +1,6 @@
 """Installer folders must not stay restricted after setup."""
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +31,7 @@ def _icacls(path: Path) -> str:
     return completed.stdout
 
 
+@unittest.skipIf(sys.platform != 'win32', 'Windows installer ACLs (PowerShell + icacls)')
 class InstallPermissionsTests(unittest.TestCase):
     def test_data_folder_is_normal_and_writable(self):
         with tempfile.TemporaryDirectory() as tmp:

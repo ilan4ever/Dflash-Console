@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.platform_paths import any_path
+
 _DFLASH_ENGINE_MARKER = 'dflash'
 
 _HF_REPO_FILE_RE = re.compile(r'\.(gguf|bin|onnx|safetensors|part)$', re.I)
@@ -172,7 +174,7 @@ def label_with_quant_suffix(
     """Public catalog label: base title plus ``(Q4_K_M)`` when quant is known."""
     base = str(name or '').strip()
     if not base:
-        base = str(filename or Path(str(path or '')).name or '').strip()
+        base = str(filename or any_path(str(path or '')).name or '').strip()
     token = ''
     for text in (filename, path, base):
         _short, full = _infer_quantization(text)
@@ -296,7 +298,7 @@ def _best_source_name(*texts: str) -> str:
         if not raw:
             continue
         if any(sep in raw for sep in ('/', '\\')) or raw.lower().endswith('.gguf'):
-            candidates.append(Path(raw).stem)
+            candidates.append(any_path(raw).stem)
         else:
             candidates.append(raw)
     for item in candidates:
@@ -367,7 +369,7 @@ _FRIENDLY_ORG_RE = re.compile(
 
 def friendly_stack_label(name: str | Path) -> str:
     """Short UI name: family, version, size, and a D-Flash mark. No quant."""
-    stem = Path(str(name or '')).stem
+    stem = any_path(str(name or '')).stem
     stem = _FRIENDLY_QUANT_RE.sub(' ', f' {stem} ').strip()
     stem = stem.replace('_', ' ').replace('-', ' ')
     stem = _FRIENDLY_ORG_RE.sub(lambda match: f'{match.group(1)} ', stem, count=1)
@@ -389,7 +391,7 @@ def friendly_stack_label(name: str | Path) -> str:
             words.append(word)
     label = ' '.join(words).strip()
     if not label:
-        label = Path(str(name or '')).stem or 'Model'
+        label = any_path(str(name or '')).stem or 'Model'
     if not re.search(r'(?i)\bd-?flash\b', label):
         label = f'{label} D-Flash'
     return label
@@ -451,7 +453,7 @@ def build_model_catalog(server: dict[str, Any], model_stack: list[dict[str, Any]
 
     api_model_id = str(server.get('model_id') or alias.get('id') or '').strip()
     target_path = str(target.get('path') or '')
-    target_filename = Path(target_path).name if target_path else str(target.get('label') or '')
+    target_filename = any_path(target_path).name if target_path else str(target.get('label') or '')
     target_model_id = str(target.get('id') or '').strip()
     draft_model_id = str(draft.get('id') or '').strip()
     draft_path = str(draft.get('path') or '')

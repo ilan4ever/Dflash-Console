@@ -443,6 +443,8 @@ def test_dflash_load_failure_falls_back_to_target_without_draft(monkeypatch, tmp
     )
     monkeypatch.setattr(server_boot, 'find_target_loaded_elsewhere', lambda *args, **kwargs: None)
     monkeypatch.setattr(server_boot, '_tcp_port_open', lambda *args, **kwargs: False)
+    # The VRAM check reads this machine's GPUs (a small or busy GPU blocks the load).
+    monkeypatch.setattr('core.memory_guardrails.assess_load', lambda *args, **kwargs: {'level': 'ok'})
     monkeypatch.setattr(
         server_boot,
         'write_server_preset',

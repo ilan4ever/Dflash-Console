@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
+
+import pytest
 
 from core.config import normalize_freetoken_settings
 from core.runtimes.freetoken import (
@@ -105,6 +108,7 @@ def test_freetoken_load_reports_warming_when_port_opens_before_inference(monkeyp
     assert result['load_progress']['phase'] == 'starting'
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='FreeToken runs through WSL: Windows drive paths only')
 def test_freetoken_command_uses_loopback_and_wsl_path(monkeypatch, tmp_path: Path):
     import core.runtimes.freetoken as freetoken_mod
 

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import core.runtimes.piper as piper_mod
 from core.runtimes import get_runtime_adapter
 from core.runtimes.base import EXECUTION_MODE_CLI, MODALITY_TEXT_TO_SPEECH, RUNTIME_PIPER
+from core.platform_paths import exe_name
 
 
 def _make_voice_dir(tmp_path: Path) -> Path:
@@ -24,8 +26,9 @@ def test_adapter_registered_in_registry():
     assert adapter.runtime_id == RUNTIME_PIPER
     assert adapter.modalities == (MODALITY_TEXT_TO_SPEECH,)
     assert adapter.execution_mode == EXECUTION_MODE_CLI
-    assert 'runtimes\\piper\\piper.exe' in adapter.process_identity_tokens
-    assert 'piper.exe' not in adapter.process_identity_tokens
+    # Our own binary's path segment (os.sep, .exe only on Windows), never a bare name.
+    assert os.path.join('runtimes', 'piper', exe_name('piper')) in adapter.process_identity_tokens
+    assert exe_name('piper') not in adapter.process_identity_tokens
     assert adapter.openai_routes() == ['/v1/audio/speech']
 
 
