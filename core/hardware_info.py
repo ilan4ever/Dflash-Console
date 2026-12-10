@@ -28,6 +28,7 @@ def get_hardware_payload(*, cfg: dict[str, Any] | None = None) -> dict[str, Any]
             'vram_percent': live.get('vram_percent', 0),
             'vram_used_gb': live.get('vram_used_gb'),
             'vram_total_gb': live.get('vram_total_gb') or gpu.get('vram_gb'),
+            **({'reserved_for': live['reserved_for']} if live.get('reserved_for') else {}),
         })
 
     from core.model_paths import get_download_library, get_model_libraries, storage_presets

@@ -713,6 +713,15 @@
       </div>`;
   }
 
+  function lockedEnginesLine(gpuIndex) {
+    const names = (window.DFlashStatusFeed?.getServers?.() || [])
+      .filter((s) => s.gpu_locked && String(s.gpu_device) === String(gpuIndex))
+      .map((s) => s.label || s.id);
+    return names.length
+      ? `<p class="lm-setting-desc">🔒 Locked here: ${escapeHtml(names.join(', '))}</p>`
+      : '';
+  }
+
   function renderGpuList() {
     const list = document.getElementById('settingsGpuList');
     const detect = document.getElementById('settingsGpuDetectLine');
@@ -735,6 +744,8 @@
           <div>
             <strong>${escapeHtml(gpu.name || gpu.display_name || `GPU ${gpu.index}`)}</strong>
             <p class="lm-setting-desc">${escapeHtml(vram != null ? `${vram} GB VRAM` : 'VRAM —')} · CUDA · device ${gpu.index}</p>
+            ${gpu.reserved_for ? `<p class="lm-setting-desc lm-hw-gpu-reserved">🔒 Reserved for ${escapeHtml(gpu.reserved_for)}: no model over 1 GB is loaded here.</p>` : ''}
+            ${lockedEnginesLine(gpu.index)}
           </div>
           <label class="lm-toggle small" title="${on ? 'GPU enabled' : 'GPU disabled'}">
             <input type="checkbox" data-gpu-toggle="${gpu.index}"${on ? ' checked' : ''}>

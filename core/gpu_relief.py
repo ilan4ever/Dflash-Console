@@ -20,6 +20,7 @@ from core.config import (
     normalize_server,
     save_config,
 )
+from core.gpu_lock import RESERVED_MAX_MODEL_GB, is_locked, reserved_gpus
 from core.gpu_policy import vram_headroom_gb
 from core.memory_guardrails import count_loaded_console_engines
 
@@ -144,6 +145,8 @@ def _pick_alternate_gpu(
             continue
         if index == exclude_index:
             continue
+        if required_gb > RESERVED_MAX_MODEL_GB and index in reserved_gpus(hw):
+            continue
         if enabled and index not in enabled:
             continue
         free_gb = float(row.get('vram_total_gb') or 0.0) - float(row.get('vram_used_gb') or 0.0)
@@ -157,7 +160,7 @@ def _pick_alternate_gpu(
 def _set_server_gpu_device(cfg: dict[str, Any], server_id: str, gpu_index: int) -> bool:
     changed = False
     for server in cfg.get('servers') or []:
-        if str(server.get('id') or '') != server_id:
+        if str(server.get('id') or '') != server_id or is_locked(server):
             continue
         server['gpu_device'] = str(int(gpu_index))
         changed = True
@@ -234,10 +237,11 @@ def _relief_candidates(
     from core.inference_stats import is_proxy_generating
 
     _loaded_count, rows = count_loaded_console_engines(cfg, exclude_server_id=stalled_server_id)
+    locked_ids = {str(item.get('id') or '') for item in list_servers(cfg) if is_locked(item)}
     candidates: list[dict[str, Any]] = []
     for row in rows:
         server_id = str(row.get('id') or '')
-        if not server_id or server_id in generating_ids:
+        if not server_id or server_id in generating_ids or server_id in locked_ids:
             continue
         if is_proxy_generating(server_id):
             continue
@@ -297,7 +301,7 @@ def _process_pending_relocates(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             (normalize_server(row) for row in list_servers(cfg) if str(row.get('id') or '') == server_id),
             None,
         )
-        if not server:
+        if not server or is_locked(server):
             continue
         target_gpu = int(item.get('target_gpu') or 0)
         _set_server_gpu_device(cfg, server_id, target_gpu)

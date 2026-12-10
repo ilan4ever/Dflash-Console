@@ -1982,7 +1982,21 @@ def load_server_checkpoint(
     from core.memory_guardrails import assess_load
 
     config = cfg or _load_config()
+    from core.config import get_server
+    from core.gpu_lock import lock_refusal, reserved_refusal, server_model_size_gb
     from core.gpu_ownership import GpuOwnershipConflict, enforce_gpu_ownership, unload_console_engine
+
+    stored = get_server(config, str(entry.get('id') or '')) or {}
+    refusal = lock_refusal(stored, entry.get('gpu_device'))
+    if not refusal and str(entry.get('gpu_device') or '').isdigit():
+        sized = {**entry, 'adhoc_model_path': model_path} if model_path else entry
+        refusal = reserved_refusal(
+            config.get('hardware_settings'),
+            entry.get('gpu_device'),
+            server_model_size_gb(sized, config),
+        )
+    if refusal:
+        return {'success': False, 'error': refusal['message'], 'error_code': refusal['error']}
 
     try:
         ownership = enforce_gpu_ownership(

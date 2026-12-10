@@ -39,6 +39,7 @@ from datetime import date
 from typing import Any
 from urllib.parse import quote
 
+from core.gpu_lock import RESERVED_MAX_MODEL_GB
 from core.config import ROOT, load_config
 from core.remote_nodes import (
     _node_headers,
@@ -271,6 +272,7 @@ def summarize_gpus(system_stats: Any, gpu_devices: Any = None) -> list[dict[str,
             'vram_used_gb': used,
             'vram_free_gb': round(total - used, 2) if total is not None and used is not None else None,
             'load_percent': _num(row.get('load_percent')),
+            **({'reserved_for': str(row['reserved_for'])} if row.get('reserved_for') else {}),
         })
     if not out and isinstance(gpu_devices, dict):
         for row in gpu_devices.get('gpus') or []:
@@ -685,6 +687,11 @@ def remote_load_plan(state: dict[str, Any], row: dict[str, Any], settings: dict[
             f'(GPU {titan}); remote jobs never load models on other GPUs.'
         )
     gpu = next((g for g in state.get('gpus') or [] if g.get('index') == titan), {})
+    if gpu.get('reserved_for') and float(row.get('size_gb') or 0.0) > RESERVED_MAX_MODEL_GB:
+        return False, (
+            f'The node\'s TITAN (GPU {titan}) is reserved for {gpu["reserved_for"]}; '
+            'remote jobs do not load models there.'
+        )
     free = _num(gpu.get('vram_free_gb'))
     need = float(row.get('size_gb') or 0.0) + 2.0
     reserve = float(settings.get('titan_reserve_gb') or 0.0)

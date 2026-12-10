@@ -781,6 +781,7 @@ class ServerPatch(BaseModel):
     api_url: str | None = None
     model_id: str | None = None
     gpu_device: str | None = None
+    gpu_locked: bool | None = None
     context_size: int | None = None
     context_max: int | None = None
     idle_unload_minutes: int | None = None
@@ -914,6 +915,8 @@ class HardwarePatch(BaseModel):
     gpu_performance_mode: str | None = None
     desktop_vram_reserve_gb: float | None = Field(default=None, ge=0.0)
     gpu_ownership_policy: str | None = None
+    reserved_gpu_indices: list[int] | None = None
+    reserved_gpu_label: str | None = Field(default=None, max_length=40)
 
 
 class GpuOwnershipCheckRequest(BaseModel):
@@ -1104,11 +1107,21 @@ class EmbedBatchRequest(BaseModel):
     export_jsonl: bool = Field(default=False)
 
 
+def _check_engine_gpu_patch(cfg: dict[str, Any], entry: dict[str, Any], patch: dict[str, Any]) -> None:
+    from core.gpu_lock import GpuPlacementRefused, check_engine_patch
+
+    try:
+        check_engine_patch(entry, patch, cfg=cfg)
+    except GpuPlacementRefused as exc:
+        raise HTTPException(status_code=409, detail=exc.detail) from exc
+
+
 def _persist_server_merge(cfg: dict[str, Any], server_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     servers = cfg.get('servers') or []
     for idx, entry in enumerate(servers):
         if not isinstance(entry, dict) or str(entry.get('id') or '') != server_id:
             continue
+        _check_engine_gpu_patch(cfg, entry, patch)
         merged = normalize_server({**entry, **patch, 'id': server_id})
         servers[idx] = merged
         cfg['servers'] = servers
@@ -1616,7 +1629,20 @@ def put_config(body: ConfigPatch, request: Request = None) -> dict[str, Any]:  #
     require_local_for_fields(request, data, LOCAL_ONLY_CONFIG_FIELDS, 'These settings')
     cfg = load_config()
     if 'servers' in data and isinstance(data['servers'], list):
-        cfg['servers'] = [normalize_server(entry) for entry in data['servers'] if isinstance(entry, dict)]
+        stored = {
+            str(row.get('id') or ''): row for row in cfg.get('servers') or [] if isinstance(row, dict)
+        }
+        incoming = []
+        for entry in data['servers']:
+            if not isinstance(entry, dict):
+                continue
+            old = stored.get(str(entry.get('id') or ''))
+            if old and old.get('gpu_locked') is True:
+                _check_engine_gpu_patch(cfg, old, entry)
+                # A save that does not mention the lock keeps it.
+                entry = {'gpu_locked': True, 'gpu_device': old.get('gpu_device'), **entry}
+            incoming.append(normalize_server(entry))
+        cfg['servers'] = incoming
         data.pop('servers')
     if 'hardware_settings' in data and isinstance(data['hardware_settings'], dict):
         cfg['hardware_settings'] = normalize_hardware_settings({
@@ -3429,6 +3455,18 @@ def runtime_load(runtime_id: str, body: RuntimeLoadRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail='adapter does not support load')
     payload: dict[str, Any] = {'id': body.voice, 'path': body.path}
     gpu_device = _request_gpu_device(body.gpu_device)
+    from core.gpu_lock import GpuPlacementRefused, runtime_gpu_choice
+
+    profile_gpu = next(
+        (str(row.get('gpu_device') or '') for row in list_runtimes(cfg) if row.get('runtime_id') == runtime_id),
+        '',
+    )
+    try:
+        gpu_device = runtime_gpu_choice(
+            cfg, requested=gpu_device, configured=profile_gpu, model_path=str(body.path or ''),
+        )
+    except GpuPlacementRefused as exc:
+        raise HTTPException(status_code=409, detail=exc.detail) from exc
     if gpu_device is not None:
         payload['gpu_device'] = gpu_device
     if body.preset:
@@ -3712,6 +3750,7 @@ def patch_server(server_id: str, body: ServerPatch) -> dict[str, Any]:
             load = normalize_load_settings(entry.get('load_settings'))
             load['parallel_slots'] = int(patch.pop('parallel_slots'))
             patch['load_settings'] = load
+        _check_engine_gpu_patch(cfg, entry, patch)
         merged = normalize_server({**entry, **patch, 'id': server_id})
         servers[idx] = merged
         found = True
@@ -4680,6 +4719,14 @@ def server_load_plan(
     candidate = dict(server)
     requested_gpu = _request_gpu_device(gpu_device)
     if requested_gpu is not None:
+        from core.gpu_lock import lock_refusal, path_size_gb, reserved_refusal, server_model_size_gb
+
+        refusal = lock_refusal(server, requested_gpu)
+        if not refusal and requested_gpu != 'auto':
+            size = path_size_gb(model_path) if model_path.strip() else server_model_size_gb(server, cfg)
+            refusal = reserved_refusal(cfg.get('hardware_settings'), requested_gpu, size)
+        if refusal:
+            return {'success': True, 'server_id': server_id, 'level': 'block', **refusal}
         candidate['gpu_device'] = requested_gpu
     if model_path.strip():
         candidate['adhoc_model_path'] = model_path.strip()
@@ -5755,6 +5802,11 @@ def external_launcher_load(
     from core.external_models import forget_external_models
 
     payload = body.model_dump(exclude_none=True) if body else {}
+    from core.gpu_lock import reserved_refusal
+
+    refusal = reserved_refusal(load_config().get('hardware_settings'), payload.get('gpu_device'), None)
+    if refusal:
+        raise HTTPException(status_code=409, detail=refusal)
     result = start(
         launcher_id,
         parallel=payload.get('parallel'),

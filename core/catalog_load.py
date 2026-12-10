@@ -20,6 +20,13 @@ from core.config import (
 )
 from core.engine_state import note_engine_loaded, note_engine_on
 from core.gpu_devices import validate_gpu_device
+from core.gpu_lock import (
+    GpuPlacementRefused,
+    lock_refusal,
+    path_size_gb,
+    reserved_refusal,
+    runtime_gpu_choice,
+)
 from core.local_models import list_local_models
 from core.memory_guardrails import assess_load
 from core.server_boot import checkpoint_already_loaded, find_target_loaded_elsewhere, load_server_checkpoint
@@ -171,6 +178,22 @@ def execute_catalog_load(
         modality = str(glmocr.get('modality') or modality)
     elif isinstance(glmocr, dict) and glmocr.get('error'):
         raise HTTPException(status_code=400, detail=str(glmocr.get('error')))
+
+    if runtime_id in {'stt', 'faster-whisper', 'piper', 'vibevoice', 'transformers', 'vllm', 'freetoken'}:
+        profile_gpu = next(
+            (
+                str(row.get('gpu_device') or '')
+                for row in (config.get('runtimes') or [])
+                if isinstance(row, dict) and str(row.get('runtime_id') or row.get('id') or '') == runtime_id
+            ),
+            '',
+        )
+        try:
+            requested_gpu = runtime_gpu_choice(
+                config, requested=requested_gpu, configured=profile_gpu, model_path=resolved_path,
+            )
+        except GpuPlacementRefused as exc:
+            raise HTTPException(status_code=409, detail=exc.detail) from exc
 
     from core.runtimes import get_runtime_adapter
 
@@ -338,6 +361,13 @@ def execute_catalog_load(
         raise HTTPException(status_code=409, detail=f'no enabled server can run a {modality} model — pass server_id')
 
     server = normalize_server(dict(server))
+    refusal = lock_refusal(server, requested_gpu) or reserved_refusal(
+        config.get('hardware_settings'),
+        requested_gpu,
+        path_size_gb(resolved_path),
+    )
+    if refusal:
+        raise HTTPException(status_code=409, detail=refusal)
     if requested_gpu is not None:
         server['gpu_device'] = requested_gpu
     note_engine_on(str(server.get('id') or ''))
