@@ -277,6 +277,18 @@ def enforce_gpu_ownership(
     policy = str((cfg.get('hardware_settings') or {}).get('gpu_ownership_policy') or 'reject').strip().lower()
     if policy not in ('reject', 'auto_switch'):
         policy = 'reject'
+    from core import shared_card
+
+    if shared_card.is_shared(candidate):
+        # Lives beside the others under the card budget; never unloads them.
+        refusal = shared_card.server_refusal(candidate, cfg)
+        if refusal:
+            raise GpuOwnershipConflict({**refusal, 'policy': 'shared_card', 'retryable': True})
+        return {
+            'policy': 'shared_card',
+            'requested_gpu_indices': [shared_card.server_gpu_index(candidate) or 0],
+            'released_console_engines': [],
+        }
     with _OWNERSHIP_LOCK:
         state = inspect_gpu_ownership(
             candidate,

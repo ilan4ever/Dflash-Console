@@ -1195,6 +1195,12 @@ def normalize_server(entry: dict[str, Any]) -> dict[str, Any]:
         result['vision'] = False
     if entry.get('gpu_locked') is True:
         result['gpu_locked'] = True
+    if entry.get('share_gpu') is True:
+        # Loads beside other models under the 90% card budget (core/shared_card.py).
+        result['share_gpu'] = True
+        need = int(entry.get('vram_need_mib') or 0)
+        if need > 0:
+            result['vram_need_mib'] = need
     from core.model_presets import clamp_server_context_fields
 
     result = clamp_server_context_fields(result)

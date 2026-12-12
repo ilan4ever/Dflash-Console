@@ -122,6 +122,11 @@ CONSOLE_KEY_DOWNLOAD_ROUTES = (
 
 # Dangerous: only on this PC, even with a valid session or key.
 CONSOLE_LOCAL_ONLY_ROUTES = (
+    # Claude-style messages passthrough: agents on this PC only
+    'POST /api/servers/{server_id}/v1/messages',
+    'POST /api/servers/{server_id}/v1/messages/count_tokens',
+    'POST /api/external/launchers/{launcher_id}/v1/messages',
+    'POST /api/external/launchers/{launcher_id}/v1/messages/count_tokens',
     # stops the Console
     'POST /api/shutdown',
     # updates the code and restarts the Console (Linux Git checkout)

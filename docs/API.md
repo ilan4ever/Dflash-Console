@@ -260,6 +260,29 @@ The direct engine chat route performs readiness/JIT loading. Poll
 | GET | `/api/presets/export` | Export presets |
 | POST | `/api/presets/import` | Import presets |
 
+## Claude-style messages (this PC only)
+
+| Method | Path |
+|---|---|
+| POST | `/api/servers/{server_id}/v1/messages` and `/v1/messages/count_tokens` |
+| POST | `/api/external/launchers/{launcher_id}/v1/messages` and `/v1/messages/count_tokens` |
+
+The body and the JSON or SSE reply pass unchanged to the engine's own
+`/v1/messages` (llama-server, Strata). These routes never load a model: they
+answer `409 model_not_loaded` with the reason. A llama-server engine needs
+`model` to name the loaded model. Request text is not logged.
+
+## Models that share a card
+
+An engine or launcher with `"share_gpu": true` loads only while the card stays
+at or under 90 % of its memory, counting what is in use (`vram_need_mib` is the
+room it needs); otherwise the load answers `409 vram_budget`. Loading it never
+unloads or shrinks another model. The Console itself unloads it after
+`idle_unload_minutes` without requests. A Strata launcher may name a
+`config_base`, `engine_args`, `lib_dirs`, `gpu_index` and
+`reserve_over_used_mib`: its `config` file is then written at every start, with
+`--reserve-mib` set to the memory in use at that moment plus that number.
+
 ## Borrowing a node's GPU (OneVoice first)
 
 A node is another DFlash Console (for example DEVELOPER with an RTX 4090 D and a
