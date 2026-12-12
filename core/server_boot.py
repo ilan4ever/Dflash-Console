@@ -1396,13 +1396,16 @@ def repair_dflash_servers(cfg: dict[str, Any]) -> dict[str, Any]:
 
     for server in ordered:
         server_id = str(server.get('id') or '').strip()
+        # A shared-card engine is a deliberate second copy: it neither owns a
+        # model file nor is disabled for using one another engine also uses.
+        shared = server.get('share_gpu') is True
         check = validate_dflash_stack(server, cfg=cfg)
         if check.get('valid'):
             target_path = str(check.get('target_path') or server.get('target_path') or '').strip()
             draft_path = str(check.get('draft_path') or server.get('draft_path') or '').strip()
             if target_path:
                 target_key = _normalized_model_path(target_path)
-                owner = claimed_targets.get(target_key)
+                owner = None if shared else claimed_targets.get(target_key)
                 if owner and owner != server_id:
                     if server.get('enabled', True) is not False or server.get('engine_on'):
                         server['enabled'] = False
@@ -1432,7 +1435,8 @@ def repair_dflash_servers(cfg: dict[str, Any]) -> dict[str, Any]:
                         'target_path': target_path,
                         'draft_path': draft_path,
                     })
-                claimed_targets[target_key] = server_id
+                if not shared:
+                    claimed_targets[target_key] = server_id
             continue
 
         if _is_alias_only_dflash_stub(server):
@@ -1454,7 +1458,7 @@ def repair_dflash_servers(cfg: dict[str, Any]) -> dict[str, Any]:
             and Path(draft_path).expanduser().is_file()
         ):
             target_key = _normalized_model_path(target_path)
-            owner = claimed_targets.get(target_key)
+            owner = None if shared else claimed_targets.get(target_key)
             if owner and owner != server_id:
                 if server.get('enabled', True) is not False or server.get('engine_on'):
                     server['enabled'] = False
@@ -1464,7 +1468,8 @@ def repair_dflash_servers(cfg: dict[str, Any]) -> dict[str, Any]:
                 continue
             server['target_path'] = target_path
             server['draft_path'] = draft_path
-            claimed_targets[target_key] = server_id
+            if not shared:
+                claimed_targets[target_key] = server_id
             repaired.append({
                 'server_id': server_id,
                 'target_path': target_path,
@@ -2011,6 +2016,8 @@ def load_server_checkpoint(
             config.get('hardware_settings'),
             entry.get('gpu_device'),
             server_model_size_gb(sized, config),
+            stored,
+            model_path=model_path or '',
         )
     if refusal:
         return {'success': False, 'error': refusal['message'], 'error_code': refusal['error']}

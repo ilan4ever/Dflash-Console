@@ -921,6 +921,7 @@ class HardwarePatch(BaseModel):
     gpu_ownership_policy: str | None = None
     reserved_gpu_indices: list[int] | None = None
     reserved_gpu_label: str | None = Field(default=None, max_length=40)
+    reserved_allow_server_ids: list[str] | None = None
 
 
 class GpuOwnershipCheckRequest(BaseModel):
@@ -1837,7 +1838,10 @@ def patch_hardware(body: HardwarePatch) -> dict[str, Any]:
         **previous,
         **body.model_dump(exclude_none=True),
     })
-    settings_changed = merged != previous
+    # The allow-list only decides about future loads: nothing running is reloaded for it.
+    settings_changed = (
+        {**merged, 'reserved_allow_server_ids': []} != {**previous, 'reserved_allow_server_ids': []}
+    )
     cfg['hardware_settings'] = merged
     _save_config_checked(cfg)
     # A running engine may have been adopted after a Console restart, or a
@@ -4732,7 +4736,9 @@ def server_load_plan(
         refusal = lock_refusal(server, requested_gpu)
         if not refusal and requested_gpu != 'auto':
             size = path_size_gb(model_path) if model_path.strip() else server_model_size_gb(server, cfg)
-            refusal = reserved_refusal(cfg.get('hardware_settings'), requested_gpu, size)
+            refusal = reserved_refusal(
+                cfg.get('hardware_settings'), requested_gpu, size, server, model_path=model_path,
+            )
         if refusal:
             return {'success': True, 'server_id': server_id, 'level': 'block', **refusal}
         candidate['gpu_device'] = requested_gpu

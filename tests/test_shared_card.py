@@ -209,3 +209,23 @@ def test_each_strata_server_and_engine_is_credited_to_its_own_launcher(tmp_path,
     other = launchers.launcher_for_process(
         process_name='strata.exe', command_line='strata.exe --serve')
     assert (server['id'], engine['id'], other['id']) == ('strata-deepseek', 'strata-deepseek', 'strata')
+
+
+def test_shared_card_engine_is_not_disabled_as_a_duplicate(monkeypatch):
+    """A shared-card copy of another engine's model survives a Console start (12 Dec 2026)."""
+    from core import engine_state, server_boot
+
+    monkeypatch.setattr(
+        server_boot, 'validate_dflash_stack',
+        lambda server, **kwargs: {'valid': True, 'target_path': 'C:/m/q.gguf', 'draft_path': ''},
+    )
+    owner = {'id': 'owner-dflash', 'profile': 'qwen-dflash', 'enabled': True, 'engine_on': True,
+             'target_path': 'C:/m/q.gguf'}
+    copy = {**owner, 'id': 'a-shared-copy', 'share_gpu': True}
+    for rows in ([dict(owner), dict(copy)], [dict(copy), dict(owner)]):
+        report = server_boot.repair_dflash_servers({'servers': rows})
+        assert report['duplicates'] == []
+        assert all(row['enabled'] and row['engine_on'] for row in rows)
+
+    monkeypatch.setattr(engine_state, '_restore_target_path', lambda server, cfg: 'C:/m/q.gguf')
+    assert engine_state._restore_duplicate_groups([owner, copy], {}) == {}

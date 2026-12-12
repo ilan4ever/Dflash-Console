@@ -160,3 +160,62 @@ def test_router_spawn_passes_the_hidden_env(monkeypatch, tmp_path):
     )
 
     assert seen['env']['CUDA_VISIBLE_DEVICES'] == '0'
+
+
+# Ilan, 12 Dec 2026 17:32: one named engine may use the reserved card.
+ALLOW = {**HARDWARE, 'reserved_allow_server_ids': ['nexus-qwen38-rco']}
+ALLOWED = {
+    'id': 'nexus-qwen38-rco', 'port': 8912, 'gpu_device': '0', 'gpu_locked': True,
+    'target_path': 'C:/models/rco.gguf',
+}
+
+
+def test_settings_keep_the_allow_list_clean():
+    hw = normalize_hardware_settings(
+        {**HARDWARE, 'reserved_allow_server_ids': [' nexus-qwen38-rco ', '', None, 'nexus-qwen38-rco']},
+    )
+    assert hw['reserved_allow_server_ids'] == ['nexus-qwen38-rco']
+    assert hw['reserved_gpu_indices'] == [1]
+    assert normalize_hardware_settings(HARDWARE)['reserved_allow_server_ids'] == []
+    assert normalize_hardware_settings({'reserved_allow_server_ids': 'gemma'})['reserved_allow_server_ids'] == []
+
+
+def test_only_a_listed_engine_passes_the_reserved_card():
+    assert gpu_lock.reserved_refusal(ALLOW, '1', 16.0, ALLOWED) is None
+    assert gpu_lock.reserved_refusal(ALLOW, '1', 16.0, LOCKED)['error'] == 'gpu_reserved'
+    assert gpu_lock.reserved_refusal(ALLOW, '1', 16.0)['error'] == 'gpu_reserved'
+    assert gpu_lock.reserved_refusal(ALLOW, '1', None)['error'] == 'gpu_reserved'
+    assert gpu_lock.reserved_refusal(ALLOW, '1', None, LOCKED)['error'] == 'gpu_reserved'
+    assert gpu_lock.reserved_refusal(HARDWARE, '1', 16.0, ALLOWED)['error'] == 'gpu_reserved'
+
+
+def test_listed_engine_may_not_bring_another_model_along():
+    assert gpu_lock.reserved_refusal(ALLOW, '1', 16.0, ALLOWED, model_path=ALLOWED['target_path']) is None
+    other = gpu_lock.reserved_refusal(ALLOW, '1', 16.0, ALLOWED, model_path='C:/models/other.gguf')
+    assert other['error'] == 'gpu_reserved'
+
+
+def test_engine_patch_moves_only_a_listed_engine_to_the_reserved_card():
+    move = {'gpu_device': '1', 'gpu_locked': False}
+    cfg = {'hardware_settings': ALLOW}
+    with patch.object(gpu_lock, 'server_model_size_gb', return_value=16.0):
+        gpu_lock.check_engine_patch(ALLOWED, move, cfg=cfg)
+        with pytest.raises(gpu_lock.GpuPlacementRefused):
+            gpu_lock.check_engine_patch(LOCKED, move, cfg=cfg)
+
+
+def test_changing_only_the_allow_list_reloads_no_engine():
+    from fastapi.testclient import TestClient
+
+    import api.app as app_module
+    from core import hardware_apply
+
+    cfg = {'servers': [], 'hardware_settings': dict(HARDWARE)}
+    with patch.object(app_module, 'load_config', return_value=cfg), \
+         patch.object(app_module, '_save_config_checked'), \
+         patch.object(hardware_apply, 'hardware_reload_plan', return_value={}) as plan:
+        client = TestClient(app_module.app, client=('127.0.0.1', 5000), base_url='http://127.0.0.1')
+        response = client.patch('/api/hardware', json={'reserved_allow_server_ids': ['nexus-qwen38-rco']})
+    assert response.status_code == 200, response.text
+    assert response.json()['hardware_settings']['reserved_allow_server_ids'] == ['nexus-qwen38-rco']
+    assert plan.call_args.kwargs['force_reload'] is False

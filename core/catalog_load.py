@@ -365,6 +365,8 @@ def execute_catalog_load(
         config.get('hardware_settings'),
         requested_gpu,
         path_size_gb(resolved_path),
+        server,
+        model_path=resolved_path,
     )
     if refusal:
         raise HTTPException(status_code=409, detail=refusal)
