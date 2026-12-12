@@ -79,6 +79,13 @@ def test_relief_never_moves_a_large_model_to_the_reserved_card():
     assert gpu_relief._pick_alternate_gpu(cfg, exclude_index=0, required_gb=10.0, gpus=gpus) is None
 
 
+def test_relief_never_moves_a_small_model_to_the_reserved_card():
+    # nomic-embed (0.24 GB) was picked for GPU 1 while the card was reserved.
+    cfg = {'hardware_settings': {'reserved_gpu_indices': [1], 'enabled_gpu_indices': [0, 1]}}
+    gpus = [{'index': 1, 'vram_total_gb': 24.0, 'vram_used_gb': 2.0}]
+    assert gpu_relief._pick_alternate_gpu(cfg, exclude_index=0, required_gb=0.24, gpus=gpus) is None
+
+
 def test_runtime_on_auto_is_sent_to_a_free_card(tmp_path):
     model = tmp_path / 'model.bin'
     model.write_bytes(b'x')
