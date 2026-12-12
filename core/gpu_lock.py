@@ -158,6 +158,33 @@ def runtime_gpu_choice(
     return requested
 
 
+def hidden_reserved_env(
+    hardware: dict[str, Any] | None,
+    main_gpu: int,
+    split_mode: str,
+) -> dict[str, str]:
+    """CUDA settings that hide reserved cards from an engine placed elsewhere.
+
+    ``--split-mode none`` alone still opens a CUDA context on every card.
+    Empty when nothing applies, including when hiding would renumber ``main_gpu``.
+    """
+    reserved = reserved_gpus(hardware)
+    if not reserved or split_mode != 'none' or main_gpu in reserved:
+        return {}
+    from core.gpu_devices import query_gpu_devices
+
+    visible = [
+        int(device['index']) for device in query_gpu_devices()
+        if int(device['index']) not in reserved
+    ]
+    if main_gpu >= len(visible) or visible[main_gpu] != main_gpu:
+        return {}
+    return {
+        'CUDA_DEVICE_ORDER': 'PCI_BUS_ID',
+        'CUDA_VISIBLE_DEVICES': ','.join(str(index) for index in visible),
+    }
+
+
 def mark_reserved(gpus: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Add ``reserved_for`` to GPU rows shown in the UI and read by other Consoles."""
     from core.config import load_config

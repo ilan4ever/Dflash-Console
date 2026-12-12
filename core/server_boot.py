@@ -609,6 +609,7 @@ def _spawn_detached(
     cwd: Path,
     handle_key: str = '',
     port: int | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.Popen:
     """Start engine; break away from Console job so restarts do not kill it."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -619,6 +620,8 @@ def _spawn_detached(
         'stderr': subprocess.STDOUT,
         'stdin': subprocess.DEVNULL,
     }
+    if env:
+        popen_kwargs['env'] = {**os.environ, **env}
     if sys.platform == 'win32':
         create_no_window = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         create_breakaway_from_job = 0x01000000
@@ -697,7 +700,15 @@ def _spawn_router(
     signature: dict[str, Any],
     log_path: Path,
 ) -> subprocess.Popen:
+    from core.config import load_config
+    from core.gpu_lock import hidden_reserved_env
+
     dflash_root = get_dflash_root()
+    env = hidden_reserved_env(
+        load_config().get('hardware_settings'),
+        int(signature['main_gpu']),
+        str(signature['split_mode']),
+    )
     if sys.platform != 'win32':
         return _spawn_detached(
             _linux_router_cmd(entry, preset_path=preset_path, signature=signature, dflash_root=dflash_root),
@@ -705,6 +716,7 @@ def _spawn_router(
             cwd=dflash_root,
             handle_key=str(entry['id']),
             port=int(entry['port']),
+            env=env,
         )
     script = router_start_script(dflash_root)
     cmd = [
@@ -763,6 +775,7 @@ def _spawn_router(
         cwd=dflash_root,
         handle_key=str(entry['id']),
         port=int(entry['port']),
+        env=env,
     )
 
 
