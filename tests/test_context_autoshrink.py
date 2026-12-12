@@ -206,3 +206,14 @@ def test_single_client_never_grows(monkeypatch):
 
     assert maintenance.grow_for_clients_pass(cfg=cfg, now=1000.0) == []
     assert reloads == []
+
+
+def test_idle_engine_with_fixed_slots_is_not_shrunk(monkeypatch):
+    # gemma on 8908 saved as 2 fixed slots; before, a quiet spell halved its context:
+    # fixed mode ignores requested_parallel_slots, so np stayed 2 on half the total.
+    cfg = _config(slots=2, mode='fixed', context_size=16384, cap=2)
+    reloads = _patch(monkeypatch)
+    maintenance.auto_shrink_pass(cfg=cfg, idle_seconds=60, now=1000.0)
+    assert maintenance.auto_shrink_pass(cfg=cfg, idle_seconds=60, now=2000.0) == []
+    assert reloads == []
+    assert cfg['servers'][0]['context_size'] == 16384

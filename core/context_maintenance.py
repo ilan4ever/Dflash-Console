@@ -171,6 +171,9 @@ def auto_shrink_pass(
         if port <= 0 or not tcp_port_open(host, port):
             continue
 
+        # Fixed slots are the user's saved shape: shrinking would only cut the context.
+        if (server.get('load_settings') or {}).get('parallel_slots_mode') == 'fixed':
+            continue
         if list_active_clients(server_id) or is_proxy_generating(server_id):
             _LAST_ACTIVE[server_id] = clock
             continue
