@@ -112,3 +112,44 @@ def test_node_borrow_refuses_a_reserved_titan():
     row = {'server_id': 'q', 'gpu_device': '1', 'size_gb': 10.0}
     ok, why = remote_load_plan(state, row, {'allow_remote_load': True})
     assert not ok and 'reserved for dictation' in why
+
+
+def test_engine_off_the_reserved_card_cannot_see_it(monkeypatch):
+    from core import gpu_devices
+    from core.gpu_lock import hidden_reserved_env
+
+    monkeypatch.setattr(gpu_devices, 'query_gpu_devices', lambda: [{'index': 0}, {'index': 1}])
+    hardware = {'reserved_gpu_indices': [1]}
+
+    assert hidden_reserved_env(hardware, 0, 'none') == {
+        'CUDA_DEVICE_ORDER': 'PCI_BUS_ID',
+        'CUDA_VISIBLE_DEVICES': '0',
+    }
+    # An engine placed on the reserved card (a small one) keeps seeing it.
+    assert hidden_reserved_env(hardware, 1, 'none') == {}
+    # Nothing reserved, or a split launch: untouched.
+    assert hidden_reserved_env({}, 0, 'none') == {}
+    assert hidden_reserved_env(hardware, 0, 'layer') == {}
+    # Hiding a lower card would renumber --main-gpu, so it is left alone.
+    assert hidden_reserved_env({'reserved_gpu_indices': [0]}, 1, 'none') == {}
+
+
+def test_router_spawn_passes_the_hidden_env(monkeypatch, tmp_path):
+    from core import config, gpu_devices, server_boot
+
+    monkeypatch.setattr(gpu_devices, 'query_gpu_devices', lambda: [{'index': 0}, {'index': 1}])
+    monkeypatch.setattr(config, 'load_config', lambda: {'hardware_settings': {'reserved_gpu_indices': [1]}})
+    seen = {}
+    monkeypatch.setattr(server_boot, '_spawn_detached', lambda cmd, **kwargs: seen.update(kwargs))
+    signature = dict.fromkeys(
+        ['context', 'idle_unload_seconds', 'gpu_layers', 'cpu_threads', 'eval_batch_size',
+         'physical_batch_size', 'flash_attention', 'parallel_slots'], 1,
+    )
+    signature.update(main_gpu=0, split_mode='none', tensor_split='')
+
+    server_boot._spawn_router(
+        {'id': 'x', 'port': 1, 'host': '127.0.0.1', 'profile': 'gemma-chat'},
+        preset_path=tmp_path / 'p.ini', signature=signature, log_path=tmp_path / 'x.log',
+    )
+
+    assert seen['env']['CUDA_VISIBLE_DEVICES'] == '0'
