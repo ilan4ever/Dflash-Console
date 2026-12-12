@@ -60,7 +60,7 @@ def _restore_duplicate_groups(servers: list[dict[str, Any]], cfg: dict[str, Any]
     """Group enabled engines that point at the same target file."""
     groups: dict[str, list[dict[str, Any]]] = {}
     for server in servers:
-        if not server.get('enabled', True):
+        if not server.get('enabled', True) or server.get('share_gpu') is True:
             continue
         target = _restore_target_path(server, cfg)
         if not target:

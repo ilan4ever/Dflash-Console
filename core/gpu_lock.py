@@ -4,6 +4,8 @@
   itself, and a request naming another GPU is refused.
 * ``hardware_settings.reserved_gpu_indices``: cards kept for something else (for
   example dictation). No model over ``RESERVED_MAX_MODEL_GB`` is placed there.
+* ``hardware_settings.reserved_allow_server_ids``: engines that may use a
+  reserved card anyway, with their own model only.
 """
 
 from __future__ import annotations
@@ -63,14 +65,35 @@ def lock_refusal(server: dict[str, Any] | None, requested: Any) -> dict[str, Any
     }
 
 
+def allowed_on_reserved(
+    hardware: dict[str, Any] | None,
+    server: dict[str, Any] | None,
+    model_path: str = '',
+) -> bool:
+    """A listed engine, loading its own model (not another one through it)."""
+    server_id = str((server or {}).get('id') or '').strip()
+    if not server_id or server_id not in ((hardware or {}).get('reserved_allow_server_ids') or []):
+        return False
+    wanted = str(model_path or '').strip()
+    if not wanted:
+        return True
+    own = str(server.get('target_path') or '').strip()
+    return bool(own) and Path(wanted).resolve() == Path(own).resolve()
+
+
 def reserved_refusal(
     hardware: dict[str, Any] | None,
     requested: Any,
     size_gb: float | None,
+    server: dict[str, Any] | None = None,
+    *,
+    model_path: str = '',
 ) -> dict[str, Any] | None:
     """A large (or unsized) model aimed at a reserved card."""
     index = _explicit_index(requested)
     if index is None or index not in reserved_gpus(hardware):
+        return None
+    if allowed_on_reserved(hardware, server, model_path):
         return None
     if size_gb is not None and 0 < size_gb <= RESERVED_MAX_MODEL_GB:
         return None
@@ -118,7 +141,8 @@ def check_engine_patch(
             raise GpuPlacementRefused(refusal)
     hardware = cfg.get('hardware_settings')
     if _explicit_index(wanted) in reserved_gpus(hardware):
-        refusal = reserved_refusal(hardware, wanted, server_model_size_gb({**existing, **patch}, cfg))
+        size = server_model_size_gb({**existing, **patch}, cfg)
+        refusal = reserved_refusal(hardware, wanted, size, existing)
         if refusal:
             raise GpuPlacementRefused(refusal)
 

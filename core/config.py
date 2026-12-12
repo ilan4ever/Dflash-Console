@@ -564,6 +564,12 @@ def normalize_remote_nodes(
     return out
 
 
+def _server_id_list(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return sorted({item.strip() for item in raw if isinstance(item, str) and item.strip()})
+
+
 def normalize_hardware_settings(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raw = {}
@@ -609,6 +615,7 @@ def normalize_hardware_settings(raw: Any) -> dict[str, Any]:
             if str(item).strip().isdigit()
         }),
         'reserved_gpu_label': str(raw.get('reserved_gpu_label') or '').strip()[:40],
+        'reserved_allow_server_ids': _server_id_list(raw.get('reserved_allow_server_ids')),
         'gpu_ownership_policy': ownership_policy,
     }
 
