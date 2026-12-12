@@ -1,7 +1,10 @@
 # Runtime packages verified in the deployment environment.
-fastapi==0.141.1
-uvicorn[standard]==0.52.1
-pydantic==2.13.4
-python-multipart==0.0.31
-httpx==0.28.1
-huggingface_hub==2.2.0
+fastapi==0.168.0; python_version >= '3.11'
+fastapi==0.141.1; python_version < '3.11'
+uvicorn[standard]==0.56.0; python_version >= '3.11'
+uvicorn[standard]==0.52.1; python_version < '3.11'
+pydantic==2.14.4
+python-multipart==0.0.34; python_version >= '3.11'
+python-multipart==0.0.31; python_version < '3.11'
+httpx==0.29.0
+huggingface_hub==2.7.0

@@ -28,7 +28,7 @@ models/*
 !models/.gitkeep
 
 # Native llama.cpp build outputs stay outside source control.
-llama.cpp/build/
+llama.cpp/
 
 # Runtime logs
 logs/
@@ -107,3 +107,4 @@ scripts/deployment/config.production-deploy.json
 
 # Local runtime backup snapshots (config copies, undo scripts, logs)
 /backups/
+runtime/

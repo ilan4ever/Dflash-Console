@@ -286,7 +286,8 @@ if ($needsRouterLauncher -and -not (Test-Path $routerLauncher -PathType Leaf)) {
     Write-StartupLine "ERROR: DFlash router launcher not found: $routerLauncher" 'Red'
     exit 1
 }
-$llamaBinary = Join-Path $env:DFLASH_ROOT 'llama.cpp\build\bin\Release\llama-server.exe'
+. (Join-Path $env:DFLASH_ROOT 'scripts\llama-engine.ps1')
+$llamaBinary = Get-LlamaEngineBinary -Root $env:DFLASH_ROOT
 $fallbackBinary = if ($env:ONEVOICE_ROOT) {
     Join-Path $env:ONEVOICE_ROOT '.tmp\llama-b8418-win-cuda12\llama-server.exe'
 } else {
@@ -298,10 +299,9 @@ $fallbackBinary = if ($env:ONEVOICE_ROOT) {
 $modelsRootBinary = ''
 if ($cfg -and $cfg.models_root) {
     $engineRoot = Split-Path -Parent ([string]$cfg.models_root)
-    $candidate = Join-Path $engineRoot 'llama.cpp\build\bin\Release\llama-server.exe'
-    if (Test-Path $candidate -PathType Leaf) { $modelsRootBinary = $candidate }
+    $modelsRootBinary = Get-LlamaEngineBinary -Root $engineRoot
 }
-if ($hasEnabledServer -and -not (Test-Path $llamaBinary -PathType Leaf) -and (-not $fallbackBinary -or -not (Test-Path $fallbackBinary -PathType Leaf)) -and (-not $modelsRootBinary)) {
+if ($hasEnabledServer -and -not $llamaBinary -and (-not $fallbackBinary -or -not (Test-Path $fallbackBinary -PathType Leaf)) -and (-not $modelsRootBinary)) {
     Write-StartupLine "ERROR: llama-server binary not found under $env:DFLASH_ROOT, ONEVOICE_ROOT, or the models root." 'Red'
     exit 1
 }

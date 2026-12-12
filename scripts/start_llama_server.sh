@@ -111,9 +111,12 @@ find_llama_server() {
   if [[ -n "$cfg_root" && -d "$cfg_root" ]]; then
     roots+=("$cfg_root")
   fi
-  local root candidate
+  local root candidate pointed
   for root in "${roots[@]}"; do
+    # Active build folder, if llama.cpp/current.txt names one (core/llama_engine.py).
+    pointed="$(sed '1s/^\xEF\xBB\xBF//' "$root/llama.cpp/current.txt" 2>/dev/null | tr -d '\r\n ')"
     for candidate in \
+      "${pointed:+$root/llama.cpp/$pointed/llama-server}" \
       "$root/llama.cpp/build/bin/Release/llama-server" \
       "$root/llama.cpp/build/bin/llama-server" \
       "$root/llama.cpp/build/bin/llama-server.exe"

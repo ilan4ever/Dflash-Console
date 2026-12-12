@@ -20,6 +20,7 @@ from core.config import (
     normalize_load_settings,
     normalize_server,
 )
+from core.llama_engine import engine_binary
 from core.memory_guardrails import plan_engine_gpu_launch
 from core.log_utils import rotate_log
 from core.model_presets import (
@@ -1086,20 +1087,14 @@ def _llama_server_binary(cfg: dict[str, Any] | None = None) -> Path | None:
         pass
 
     onevoice_root = str(os.environ.get('ONEVOICE_ROOT') or '').strip()
-    # Windows (MSVC multi-config) builds land in bin/Release; Linux (Ninja/Make) in bin.
-    candidates = [
-        root / 'llama.cpp' / 'build' / 'bin' / sub / binary_name
-        for root in roots
-        for sub in ('Release', '.')
-        for binary_name in ('llama-server.exe', 'llama-server')
-    ]
+    for root in roots:
+        found = engine_binary(root)
+        if found is not None:
+            return found
     if onevoice_root:
-        candidates.extend([
-            Path(onevoice_root) / '.tmp' / 'llama-b8418-win-cuda12' / 'llama-server.exe',
-        ])
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
+        fallback = Path(onevoice_root) / '.tmp' / 'llama-b8418-win-cuda12' / 'llama-server.exe'
+        if fallback.is_file():
+            return fallback
     return None
 
 

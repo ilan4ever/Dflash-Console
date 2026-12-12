@@ -1266,6 +1266,7 @@
   function componentStatusTag(row) {
     const status = String(row?.status || '');
     if (row?.install_mode === 'bundled') {
+      if (row?.installed && row?.version_update_available) return '<span class="lm-tag gold">Newer llama.cpp</span>';
       if (row?.installed) return '<span class="lm-tag gray">Included</span>';
       return '<span class="lm-tag yellow">Missing</span>';
     }
@@ -1306,6 +1307,9 @@
     const status = String(row?.status || '');
     if (row?.install_mode === 'bundled') {
       const windows = !row?.platform || row.platform === 'win32';
+      if (row?.installed && row?.version_update_available) {
+        return `llama.cpp ${row.latest_version} is out. This engine runs ${row.installed_version}.`;
+      }
       if (row?.installed) {
         return windows
           ? 'Part of this DFlash Console install — update via app releases, not uninstall here.'
@@ -1332,6 +1336,14 @@
   }
 
   function componentVersionHtml(row) {
+    if (row?.id === 'dflash-gguf') {
+      const build = String(row?.installed_version || '').trim();
+      if (!build) return '';
+      if (row?.version_update_available) {
+        return `<span class="lm-component-version is-new">llama.cpp ${escapeHtml(build)} → <strong>${escapeHtml(row.latest_version)}</strong></span>`;
+      }
+      return `<span class="lm-component-version">llama.cpp ${escapeHtml(build)}</span>`;
+    }
     if (row?.install_mode !== 'on_demand') {
       const version = String(row?.installed_version || '').trim();
       return version ? `<span class="lm-component-version is-bundled">included · v${escapeHtml(version)}</span>` : '';

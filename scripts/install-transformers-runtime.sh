@@ -111,7 +111,7 @@ from pathlib import Path
 dest, py, variant, version = sys.argv[1:5]
 manifest = {
     'version': 1,
-    'bundle_revision': 1,
+    'bundle_revision': 2,
     'runtime_id': 'transformers',
     'worker': str(Path(dest) / 'server.py'),
     'python': py,

@@ -18,6 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from core import llama_engine
 from core.config import ROOT
 from core.version import APP_VERSION
 
@@ -165,6 +166,29 @@ def is_newer(latest: str, installed: str) -> bool:
     return bool(left and right and left > right)
 
 
+def _llama_row(previous: dict[str, dict[str, Any]], errors: list[str]) -> dict[str, Any]:
+    """The bundled llama.cpp engine against the newest official build."""
+    row = dict(previous.get(llama_engine.COMPONENT_KEY) or {})
+    latest = str(row.get('latest_version') or '').strip()
+    latest_error = ''
+    try:
+        latest = llama_engine.latest_build()
+    except Exception as exc:
+        latest_error = f'GitHub check failed: {exc}'
+        errors.append(f'llama.cpp: {exc}')
+    installed = llama_engine.installed_build()
+    row.update({
+        'runtime_id': llama_engine.COMPONENT_KEY,
+        'installed_version': installed,
+        'latest_version': latest,
+        'version_update_available': is_newer(latest, installed),
+        'version_source': 'GitHub',
+        'latest_error': latest_error,
+        'installed_error': '' if installed else 'engine not found',
+    })
+    return row
+
+
 def _copy_cache() -> dict[str, dict[str, Any]]:
     with _STATE_LOCK:
         return {runtime_id: dict(row) for runtime_id, row in _CACHE.items()}
@@ -232,6 +256,8 @@ def refresh_versions(*, force: bool = False) -> dict[str, Any]:
                 'installed_error': installed_error,
             })
             updated[runtime_id] = row
+
+        updated[llama_engine.COMPONENT_KEY] = _llama_row(previous, errors)
 
         with _STATE_LOCK:
             _CACHE = updated
