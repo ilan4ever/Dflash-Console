@@ -694,6 +694,10 @@ def _start_background_tasks() -> None:
 
     gpu_relief_watchdog()
 
+    from core.shared_card import start_idle_watchdog
+
+    start_idle_watchdog()
+
     def context_maintenance_loop() -> None:
         """Give KV memory back when a multi-slot engine sits idle."""
         import time as _time
@@ -4669,6 +4673,10 @@ def _auto_stop_other_servers(cfg: dict[str, Any], target_server_id: str) -> list
     if not should_stop_others_on_load(cfg):
         return []
     from core.config import get_server, is_embedding_server, normalize_server
+    from core.shared_card import is_shared
+
+    if is_shared(get_server(cfg, target_server_id)):
+        return []  # a shared-card model never stops another engine
     from core.runtimes.contention import gpu_contention_report
 
     try:
@@ -4777,6 +4785,13 @@ def server_load_plan(
             'message': detail['message'],
             **detail,
         }
+    from core import shared_card
+
+    if shared_card.is_shared(candidate):
+        refusal = shared_card.server_refusal(candidate, cfg)
+        if refusal:
+            return {'success': True, 'server_id': server_id, 'level': 'block', **refusal}
+        return {'success': True, 'server_id': server_id, **assess_load(candidate, cfg=cfg)}
     from core.gpu_ownership import inspect_gpu_ownership
 
     ownership = inspect_gpu_ownership(
@@ -5540,6 +5555,93 @@ def _ensure_server_ready_for_embed(
     return _wait_until_loaded()
 
 
+@app.post('/api/servers/{server_id}/v1/messages')
+@app.post('/api/servers/{server_id}/v1/messages/count_tokens')
+async def proxy_server_messages(server_id: str, request: Request):
+    """Claude-style messages, passed to a loaded engine unchanged. Never loads."""
+    import asyncio
+
+    from core import anthropic_proxy, shared_card
+    from core.chat_queue import hold_chat_server_gate
+    from core.client_identity import request_component_identity
+    from core.context_maintenance import note_engine_active
+    from core.engine_state import note_engine_active_client
+    from core.inference_stats import mark_inference_end, mark_inference_start
+    from core.runtime import api_base_url
+
+    server = _require_server(load_config(), server_id)
+    body = await request.body()
+    counting = request.url.path.endswith('/count_tokens')
+    client_label = _request_client_label(request)
+    component = request_component_identity(request)
+    component_key = str(component.get('component_key') or '').strip()
+    async with hold_chat_server_gate(server_id):
+        why = await asyncio.to_thread(anthropic_proxy.not_loaded_reason, server, body)
+        if why:
+            raise HTTPException(status_code=409, detail={'error': 'model_not_loaded', 'message': why})
+        note_engine_active(server_id, component_key or client_label)
+        note_engine_active_client(
+            server_id,
+            client_label=client_label,
+            component_key=component_key,
+            component_label=str(component.get('component_label') or ''),
+            component_role=str(component.get('component_role') or ''),
+        )
+        shared_card.begin_call(server_id)
+        if not counting:
+            mark_inference_start(
+                server_id,
+                api_url=server['api_url'],
+                model_id=server['model_id'],
+                client_label=client_label,
+                component_key=component_key,
+                component_label=str(component.get('component_label') or ''),
+                component_role=str(component.get('component_role') or ''),
+            )
+
+    def done() -> None:
+        shared_card.end_call(server_id)
+        if not counting:
+            mark_inference_end(server_id, client_label=client_label, component_key=component_key)
+
+    url = f"{api_base_url(server['api_url'])}/v1/messages{'/count_tokens' if counting else ''}"
+    return await anthropic_proxy.forward(request, url, body, on_close=done)
+
+
+@app.post('/api/external/launchers/{launcher_id}/v1/messages')
+@app.post('/api/external/launchers/{launcher_id}/v1/messages/count_tokens')
+async def proxy_launcher_messages(launcher_id: str, request: Request):
+    """The same passthrough for an external model server. Never starts it."""
+    import asyncio
+
+    from core import anthropic_proxy, external_launchers, shared_card
+    from core.chat_queue import hold_chat_server_gate
+
+    entry = external_launchers.get_launcher(launcher_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f'unknown launcher: {launcher_id}')
+    body = await request.body()
+    launcher_key = str(entry.get('id') or launcher_id)
+    async with hold_chat_server_gate(launcher_key):
+        health = await asyncio.to_thread(
+            external_launchers._http_json, str(entry.get('health_url') or ''), timeout=2.0,
+        )
+        if not external_launchers.health_loaded(entry, health):
+            raise HTTPException(status_code=409, detail={
+                'error': 'model_not_loaded',
+                'message': (
+                    f'{launcher_key} has no model loaded. Load it first '
+                    f'(POST /api/external/launchers/{launcher_key}/load); this route never loads.'
+                ),
+            })
+        shared_card.begin_call(launcher_key)
+    tail = '/count_tokens' if request.url.path.endswith('/count_tokens') else ''
+    url = f"http://127.0.0.1:{int(entry.get('port') or 0)}/v1/messages{tail}"
+    return await anthropic_proxy.forward(
+        request, url, body, on_close=lambda: shared_card.end_call(launcher_key),
+    )
+
+
 @app.post('/api/servers/{server_id}/v1/embeddings')
 async def server_embeddings_proxy(server_id: str, request: Request):
     """Console-proxied OpenAI embeddings route (embedding llama-server profile)."""
@@ -5823,6 +5925,8 @@ def external_launcher_load(
     except Exception:
         pass
     if not result.get('success'):
+        if result.get('error_code') == 'vram_budget':
+            raise HTTPException(status_code=409, detail={'error': 'vram_budget', 'message': result.get('error')})
         raise HTTPException(status_code=400, detail=result.get('error') or 'load failed')
     return result
 

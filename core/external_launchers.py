@@ -36,6 +36,7 @@ import urllib.error
 import urllib.request
 import shutil
 from pathlib import Path
+from core import shared_card
 from core.platform_paths import venv_python
 from typing import Any
 
@@ -535,7 +536,21 @@ def launcher_for_process(*, process_name: str = '', command_line: str = '') -> d
     hay = f'{name} {cmd}'
     if not hay.strip():
         return None
-    for entry in launchers():
+    entries = launchers()
+    # Two Strata launchers on one PC: the one whose config or model pack the process names.
+    for entry in entries:
+        if launcher_kind(entry) != 'strata':
+            continue
+        config = str(entry.get('config') or '').strip().lower().replace('/', '\\')
+        if config and config in cmd:
+            return dict(entry)
+        data = _config_data(entry)
+        exe = str(data.get('exe') or '').lower().replace('/', '\\').rsplit('\\', 1)[-1]
+        args = [str(arg).lower().replace('/', '\\') for arg in data.get('args') or []]
+        pack = args[args.index('--pack') + 1] if '--pack' in args[:-1] else ''
+        if exe and pack and name.replace('/', '\\').endswith(exe) and pack in cmd:
+            return dict(entry)
+    for entry in entries:
         entry_id = str(entry.get('id') or '').strip().lower()
         kind = str(entry.get('kind') or '').strip().lower()
         if kind == 'colibri':
@@ -830,6 +845,38 @@ def prepare_colibri_model(entry: dict[str, Any], *, timeout_s: float = 900.0) ->
     return {'success': True, 'imported': True, 'model_dir': str(model_dir), 'log': str(log_path)}
 
 
+def _write_load_config(entry: dict[str, Any], card_index: int) -> dict[str, str]:
+    """Write this load's Strata config from ``config_base``; return its environment.
+
+    Called for every load: ``--reserve-mib`` is what the card holds right now plus
+    ``reserve_over_used_mib``, so the expert cache leaves the neighbours alone.
+    """
+    card = shared_card.card_memory(card_index)
+    if not card:
+        raise ValueError(f'GPU {card_index} memory could not be read')
+    env = {'CUDA_DEVICE_ORDER': 'PCI_BUS_ID', 'CUDA_VISIBLE_DEVICES': str(card['uuid'])}
+    base = str(entry.get('config_base') or '').strip()
+    if not base:
+        return env
+    data = json.loads(Path(base).read_text(encoding='utf-8'))
+    args = [str(arg) for arg in data.get('args') or []]
+    args += [str(arg) for arg in entry.get('engine_args') or []]
+    if entry.get('reserve_over_used_mib') is not None:
+        args += ['--reserve-mib', str(card['used_mib'] + int(entry['reserve_over_used_mib']))]
+    data.pop('args_written', None)
+    data['args'] = args
+    data['port'] = int(entry.get('port') or 0)
+    data['env'] = {**(data.get('env') or {}), **env}  # beats the config's own "gpu" number
+    if entry.get('lib_dirs'):
+        data['lib_dirs'] = list(entry['lib_dirs'])
+    target = Path(str(entry.get('config')))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if data.get('log'):
+        data['log'] = str(target.with_suffix('.log'))
+    target.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
+    return env
+
+
 def start(
     launcher_id: str,
     *,
@@ -846,7 +893,12 @@ def start(
     entry = note_launcher_client(launcher_id, client_label, allow_console=True) or entry
 
     wanted_parallel = _clamp_parallel(parallel if parallel is not None else entry.get('parallel') or MIN_PARALLEL)
-    gpu_changed = _apply_gpu_device(entry, gpu_device)
+    shared = shared_card.is_shared(entry)
+    card_index = int(entry.get('gpu_index') or 0)
+    if shared and str(gpu_device or '').strip().lower() not in ('', 'auto', str(card_index)):
+        return {'success': False, 'error': f'{entry["id"]} runs on GPU {card_index} only'}
+    # A shared launcher stays on its own card; its config is written at each start.
+    gpu_changed = False if shared else _apply_gpu_device(entry, gpu_device)
     with _LOCK:
         current = status(entry)
         # A load already in progress must never be restarted: killing it mid-load
@@ -871,7 +923,7 @@ def start(
         entry = get_launcher(launcher_id) or entry
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         log_path = LOG_DIR / f'external-{entry["id"]}.log'
-        ownership = _dflash_ownership_check(entry)
+        ownership = None if shared else _dflash_ownership_check(entry)
         if ownership and ownership.get('success') is False:
             return {
                 'success': False,
@@ -885,6 +937,16 @@ def start(
                 return {**prepared, 'success': False}
         argv = [str(entry.get('command') or sys.executable), *_args_with_parallel(entry, wanted_parallel)]
         extra_env = entry.get('env') if isinstance(entry.get('env'), dict) else {}
+        card_key = str(entry.get('id'))
+        if shared:
+            refusal = shared_card.claim(card_key, card_index, int(entry.get('vram_need_mib') or 0))
+            if refusal:
+                return {'success': False, 'error': refusal['message'], 'error_code': refusal['error']}
+            try:
+                extra_env = {**extra_env, **_write_load_config(entry, card_index)}
+            except (OSError, ValueError) as exc:
+                shared_card.release(card_key)
+                return {'success': False, 'error': f'could not prepare {card_key}: {exc}'}
         popen_env = {**os.environ, **{str(k): str(v) for k, v in extra_env.items()}} if extra_env else None
         try:
             with log_path.open('ab') as log_file:
@@ -901,9 +963,12 @@ def start(
                     **_detached(),
                 )
         except Exception as exc:
+            shared_card.release(card_key)
             return {'success': False, 'error': f'could not start {entry.get("id")}: {exc}'}
         _STARTING[str(entry.get('id'))] = time.time()
         if not wait:
+            # Still counted against the card through _STARTING until it answers.
+            shared_card.release(card_key)
             return {
                 'success': True,
                 'starting': True,
@@ -914,35 +979,44 @@ def start(
             }
 
         timeout_s = _start_timeout(entry, timeout_s)
-        deadline = time.time() + max(30.0, float(timeout_s))
-        while time.time() < deadline:
-            health = _http_json(str(entry.get('health_url') or ''), timeout=2.0)
-            if health_loaded(entry, health):
-                _STARTING.pop(str(entry.get('id')), None)
-                return {
-                    'success': True,
-                    'starting': False,
-                    'pid': process.pid,
-                    'parallel': wanted_parallel,
-                    'log': str(log_path),
-                    **status(entry),
-                }
-            if process.poll() is not None:
-                _STARTING.pop(str(entry.get('id')), None)
-                return {
-                    'success': False,
-                    'error': f'{entry.get("label") or entry.get("id")} exited while starting',
-                    'exit_code': process.poll(),
-                    'log': str(log_path),
-                }
-            time.sleep(2.0)
-        _STARTING.pop(str(entry.get('id')), None)
-        return {
-            'success': False,
-            'error': f'{entry.get("label") or entry.get("id")} did not answer within {int(timeout_s)} s',
-            'log': str(log_path),
-            'still_starting': process.poll() is None,
-        }
+        try:
+            return _wait_until_loaded(entry, process, wanted_parallel, log_path, float(timeout_s))
+        finally:
+            shared_card.release(card_key)
+
+
+def _wait_until_loaded(
+    entry: dict[str, Any], process: Any, wanted_parallel: int, log_path: Path, timeout_s: float,
+) -> dict[str, Any]:
+    deadline = time.time() + max(30.0, timeout_s)
+    while time.time() < deadline:
+        health = _http_json(str(entry.get('health_url') or ''), timeout=2.0)
+        if health_loaded(entry, health):
+            _STARTING.pop(str(entry.get('id')), None)
+            return {
+                'success': True,
+                'starting': False,
+                'pid': process.pid,
+                'parallel': wanted_parallel,
+                'log': str(log_path),
+                **status(entry),
+            }
+        if process.poll() is not None:
+            _STARTING.pop(str(entry.get('id')), None)
+            return {
+                'success': False,
+                'error': f'{entry.get("label") or entry.get("id")} exited while starting',
+                'exit_code': process.poll(),
+                'log': str(log_path),
+            }
+        time.sleep(2.0)
+    _STARTING.pop(str(entry.get('id')), None)
+    return {
+        'success': False,
+        'error': f'{entry.get("label") or entry.get("id")} did not answer within {int(timeout_s)} s',
+        'log': str(log_path),
+        'still_starting': process.poll() is None,
+    }
 
 
 def stop(launcher_id: str) -> dict[str, Any]:

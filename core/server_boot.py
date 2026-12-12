@@ -577,6 +577,10 @@ def _launch_signature(
     # Idle unload applies only to this Console-owned llama-server listener — never
     # external apps (LM Studio, Ollama, etc.).
     idle_seconds = 0 if idle_minutes <= 0 else idle_minutes * 60
+    if server.get('share_gpu') is True:
+        # The Console unloads shared-card models itself: a sleeping llama-server
+        # would reload on the next request without the budget check.
+        idle_seconds = 0
     load = normalize_load_settings(server.get('load_settings'))
     hardware = normalize_hardware_settings((cfg or {}).get('hardware_settings'))
     infer = normalize_inference_settings(server.get('inference_settings'))
@@ -2035,7 +2039,19 @@ def load_server_checkpoint(
                 'memory': memory_check,
             }
 
+    from core import shared_card
     from core.load_activity import track_model_load
+
+    claimed = False
+    if shared_card.is_shared(entry) and not shared_card.loaded_model_ids(str(entry.get('api_url') or '')):
+        refusal = shared_card.claim(
+            str(entry.get('id') or ''),
+            shared_card.server_gpu_index(entry) or 0,
+            shared_card.server_need_mib(entry, config),
+        )
+        if refusal:
+            return {'success': False, 'error': refusal['message'], 'error_code': refusal['error']}
+        claimed = True
 
     raw_name = str(model_path or model_id or entry.get('label') or entry.get('model_id') or 'Model')
     shown = Path(raw_name).name if model_path else raw_name
@@ -2046,14 +2062,18 @@ def load_server_checkpoint(
         model_path=str(model_path or entry.get('adhoc_model_path') or entry.get('target_path') or ''),
         runtime_id='llama-server',
     ):
-        with _checkpoint_load_lock:
-            return _load_server_checkpoint_locked(
-                entry,
-                cfg=config,
-                model_path=model_path,
-                model_id=model_id,
-                stack_check=stack_check,
-            )
+        try:
+            with _checkpoint_load_lock:
+                return _load_server_checkpoint_locked(
+                    entry,
+                    cfg=config,
+                    model_path=model_path,
+                    model_id=model_id,
+                    stack_check=stack_check,
+                )
+        finally:
+            if claimed:
+                shared_card.release(str(entry.get('id') or ''))
 
 
 def _load_server_checkpoint_locked(
