@@ -20,7 +20,7 @@ from core.config import (
     normalize_server,
     save_config,
 )
-from core.gpu_lock import RESERVED_MAX_MODEL_GB, is_locked, reserved_gpus
+from core.gpu_lock import is_locked, reserved_gpus
 from core.gpu_policy import vram_headroom_gb
 from core.memory_guardrails import count_loaded_console_engines
 
@@ -145,7 +145,7 @@ def _pick_alternate_gpu(
             continue
         if index == exclude_index:
             continue
-        if required_gb > RESERVED_MAX_MODEL_GB and index in reserved_gpus(hw):
+        if index in reserved_gpus(hw):
             continue
         if enabled and index not in enabled:
             continue
