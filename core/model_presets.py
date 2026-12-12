@@ -372,7 +372,7 @@ def write_server_preset(
         f"ub = {int(load.get('physical_batch_size') or 512)}",
         f"fa = {'on' if flash_attention_on(load, cache_v) else 'off'}",
         f"jinja = {'true' if use_jinja else 'false'}",
-        'mlock = true',
+        'load-mode = mmap',  # llama.cpp b13171+: --mlock became --load-mode (Ilan 12 Dec 2026)
         f"main-gpu = {int(launch.get('main_gpu') or 0)}",
         f"split-mode = {launch.get('split_mode') or 'none'}",
         *(
