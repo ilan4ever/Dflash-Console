@@ -81,6 +81,10 @@ if ($reuseVenv) {
 Write-Host 'DFLASH_PROGRESS 18 Upgrading pip'
 & $venvPy -m pip install --upgrade pip wheel setuptools | Write-Host
 
+# cu124 stopped at torch 2.6.0; cu126 carries the current releases.
+$torchCudaTag = 'cu126'
+$torchCudaIndex = "https://download.pytorch.org/whl/$torchCudaTag"
+
 $useCuda = $false
 if ($TorchVariant -eq 'cuda') {
     $useCuda = $true
@@ -108,14 +112,17 @@ if ($torchReady) {
 if (-not $torchReady) {
     if ($useCuda) {
         Write-Host 'DFLASH_PROGRESS 30 Installing PyTorch (CUDA) + Transformers stack...'
-        & $venvPip install torch --index-url https://download.pytorch.org/whl/cu124 | Write-Host
+        & $venvPip install torch --index-url $torchCudaIndex | Write-Host
     } else {
         Write-Host 'DFLASH_PROGRESS 30 Installing PyTorch (CPU) + Transformers stack...'
         & $venvPip install torch --index-url https://download.pytorch.org/whl/cpu | Write-Host
     }
+} elseif ($useCuda -and $torchCudaReady -and ([string](& $venvPy -c "import torch; print(torch.__version__)" 2>$null)) -notlike "*+$torchCudaTag") {
+    Write-Host 'DFLASH_PROGRESS 30 Updating the CUDA PyTorch build'
+    & $venvPip install --upgrade torch --index-url $torchCudaIndex | Write-Host
 } elseif ($useCuda -and -not $torchCudaReady) {
     Write-Host 'DFLASH_PROGRESS 30 Restoring the CUDA PyTorch build'
-    & $venvPip install --force-reinstall --no-deps torch --index-url https://download.pytorch.org/whl/cu124 | Write-Host
+    & $venvPip install --force-reinstall --no-deps torch --index-url $torchCudaIndex | Write-Host
 }
 
 Write-Host 'DFLASH_PROGRESS 70 Installing Transformers libraries'
@@ -130,14 +137,14 @@ if ($useCuda) {
     $cudaAfter = & $venvPy -c "import torch; print(torch.cuda.is_available())" 2>$null
     if (([string]$cudaAfter).Trim() -ne 'True') {
         Write-Host 'DFLASH_PROGRESS 82 Restoring the CUDA PyTorch build'
-        & $venvPip install --force-reinstall --no-deps torch --index-url https://download.pytorch.org/whl/cu124 | Write-Host
+        & $venvPip install --force-reinstall --no-deps torch --index-url $torchCudaIndex | Write-Host
     }
 }
 
 $packageVersion = (& $venvPy -c "import transformers; print(transformers.__version__)" 2>$null | Select-Object -Last 1)
 $manifest = @{
     version = 1
-    bundle_revision = 1
+    bundle_revision = 2
     runtime_id = 'transformers'
     worker = (Join-Path $bundleDest 'server.py')
     python = $venvPy

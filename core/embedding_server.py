@@ -14,6 +14,7 @@ from typing import Any
 
 from core.config import get_dflash_root, is_embedding_server, normalize_load_settings, normalize_server
 from core.gpu_devices import resolve_role_gpu_launch_params
+from core.llama_engine import engine_binary
 from core.log_utils import rotate_log
 from core.server_boot import (
     LOG_DIR,
@@ -31,15 +32,10 @@ from core.server_boot import (
 
 def llama_server_binary(*, cfg: dict[str, Any] | None = None) -> Path:
     root = get_dflash_root(cfg)
+    found = engine_binary(root)
+    if found is not None:
+        return found
     binary = root / 'llama.cpp' / 'build' / 'bin' / 'Release' / 'llama-server.exe'
-    if binary.is_file():
-        return binary
-    for linux_binary in (
-        root / 'llama.cpp' / 'build' / 'bin' / 'llama-server',
-        root / 'llama.cpp' / 'build' / 'bin' / 'Release' / 'llama-server',
-    ):
-        if linux_binary.is_file():
-            return linux_binary
     onevoice_root = str(os.environ.get('ONEVOICE_ROOT') or '').strip()
     if onevoice_root:
         fallback = Path(onevoice_root).expanduser() / '.tmp' / 'llama-b8418-win-cuda12' / 'llama-server.exe'

@@ -17,7 +17,7 @@ from core import component_versions
 # Bump when install scripts or bundled requirements change — surfaces "Update available".
 BUNDLE_REVISIONS: dict[str, int] = {
     'vllm': 1,
-    'transformers': 1,
+    'transformers': 2,
     'freetoken': 1,
     'piper': 1,
     'stt': 1,
@@ -199,7 +199,10 @@ def _component_row(entry: dict[str, Any], *, versions: dict[str, dict[str, Any]]
         installed = True
 
     version_row = dict((versions or {}).get(runtime_id) or {})
-    if install_mode != 'on_demand':
+    if entry['id'] == 'dflash-gguf':
+        # Ships with the app but has its own releases, so it reports its own build.
+        version_row = dict((versions or {}).get('llama.cpp') or {})
+    elif install_mode != 'on_demand':
         version_row = {
             'installed_version': APP_VERSION,
             'latest_version': APP_VERSION,

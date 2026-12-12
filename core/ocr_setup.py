@@ -11,6 +11,7 @@ from typing import Any
 from core.config import get_dflash_root, load_config
 from core.platform_paths import venv_python
 from core.gguf_meta import read_gguf_architecture
+from core.llama_engine import engine_binary
 from core.model_paths import get_download_dir
 
 GLMOCR_HF_REPO = 'ggml-org/GLM-OCR-GGUF'
@@ -168,8 +169,9 @@ def ocr_load_hints(model_path: str | Path, *, cfg: dict[str, Any] | None = None)
 def llama_server_supports_glmocr() -> bool:
     """True only when the bundled llama.dll actually contains the glmocr arch."""
     root = get_dflash_root()
-    dll = root / 'llama.cpp' / 'build' / 'bin' / 'Release' / 'llama.dll'
-    if not dll.is_file():
+    engine = engine_binary(root)
+    dll = engine.parent / 'llama.dll' if engine else None
+    if dll is None or not dll.is_file():
         return False
     try:
         return b'glmocr' in dll.read_bytes()
