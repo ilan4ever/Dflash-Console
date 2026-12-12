@@ -432,6 +432,21 @@ def write_server_preset(
     if mmproj_path:
         lines.append(f"mmproj = {Path(mmproj_path).expanduser()}")
 
+    from core.config import load_config
+    from core.gpu_lock import GpuPlacementRefused, check_preset_files
+
+    try:
+        check_preset_files(
+            cfg if cfg is not None else load_config(),
+            server,
+            model=str(target.get('path') or ''),
+            draft=str((draft or {}).get('path') or ''),
+            mmproj=mmproj_path,
+        )
+    except GpuPlacementRefused as exc:
+        # ValueError is what every start and load path already reports.
+        raise ValueError(str(exc)) from exc
+
     if is_embed:
         # Clients name the embedding model differently (OneVoice sends the
         # checkpoint filename, the Console sends its configured id).  Router

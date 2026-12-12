@@ -5,15 +5,19 @@
 * ``hardware_settings.reserved_gpu_indices``: cards kept for something else (for
   example dictation). No model over ``RESERVED_MAX_MODEL_GB`` is placed there.
 * ``hardware_settings.reserved_allow_server_ids``: engines that may use a
-  reserved card anyway, with their own model only.
+  reserved card anyway, only with the files pinned for them in
+  ``hardware_settings.reserved_allow_models``. No pin, no exception.
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
 RESERVED_MAX_MODEL_GB = 1.0
+# Engine settings that put a file on the card, and the pin key for each.
+ENGINE_FILE_KEYS = {'target_path': 'model', 'draft_path': 'draft', 'mmproj_path': 'mmproj'}
 
 
 class GpuPlacementRefused(RuntimeError):
@@ -70,15 +74,34 @@ def allowed_on_reserved(
     server: dict[str, Any] | None,
     model_path: str = '',
 ) -> bool:
-    """A listed engine, loading its own model (not another one through it)."""
+    """A listed engine loading exactly the files pinned for it.
+
+    The engine's own settings are what gets checked, never what they are
+    checked against: anyone who can save the engine could change those.
+    """
     server_id = str((server or {}).get('id') or '').strip()
     if not server_id or server_id not in ((hardware or {}).get('reserved_allow_server_ids') or []):
         return False
-    wanted = str(model_path or '').strip()
-    if not wanted:
-        return True
-    own = str(server.get('target_path') or '').strip()
-    return bool(own) and Path(wanted).resolve() == Path(own).resolve()
+    pin = ((hardware or {}).get('reserved_allow_models') or {}).get(server_id) or {}
+    files = {key: str(server.get(key) or '').strip() for key in ENGINE_FILE_KEYS}
+    files['target_path'] = str(
+        model_path or server.get('adhoc_model_path') or files['target_path']
+    ).strip()
+    if not pin.get('model') or not files['target_path']:
+        return False
+    return all(
+        _same_file(path, pin.get(ENGINE_FILE_KEYS[key]))
+        for key, path in files.items() if path
+    )
+
+
+def _same_file(path: str, pinned: Any) -> bool:
+    text = str(pinned or '').strip()
+    if not text:
+        return False
+    return os.path.normcase(Path(path).expanduser().resolve()) == os.path.normcase(
+        Path(text).expanduser().resolve()
+    )
 
 
 def reserved_refusal(
@@ -123,6 +146,29 @@ def server_model_size_gb(server: dict[str, Any], cfg: dict[str, Any]) -> float |
     return (parts['target_gb'] + parts['draft_gb']) or None
 
 
+def check_preset_files(
+    cfg: dict[str, Any],
+    server: dict[str, Any],
+    *,
+    model: str,
+    draft: str = '',
+    mmproj: str = '',
+) -> None:
+    """Last check before a router preset: the files it will really load."""
+    hardware = cfg.get('hardware_settings')
+    index = _explicit_index(server.get('gpu_device'))
+    if index is None or index not in reserved_gpus(hardware):
+        return
+    files = {'target_path': model, 'draft_path': draft, 'mmproj_path': mmproj}
+    sizes = [path_size_gb(path) for path in files.values() if path]
+    size = None if None in sizes else sum(sizes)
+    refusal = reserved_refusal(
+        hardware, index, size, {**server, **files, 'adhoc_model_path': ''},
+    )
+    if refusal:
+        raise GpuPlacementRefused(refusal)
+
+
 def check_engine_patch(
     existing: dict[str, Any],
     patch: dict[str, Any],
@@ -130,21 +176,26 @@ def check_engine_patch(
     cfg: dict[str, Any],
 ) -> None:
     """Raise when a change to a stored engine breaks its lock or a reserved card."""
-    if 'gpu_device' not in patch:
-        return
-    wanted = str(patch.get('gpu_device') or 'auto').strip().lower()
-    if wanted == str(existing.get('gpu_device') or 'auto').strip().lower():
-        return
-    if patch.get('gpu_locked') is not False:
+    before = str(existing.get('gpu_device') or 'auto').strip().lower()
+    wanted = before
+    if 'gpu_device' in patch:
+        wanted = str(patch.get('gpu_device') or 'auto').strip().lower()
+    moved = wanted != before
+    if moved and patch.get('gpu_locked') is not False:
         refusal = lock_refusal(existing, wanted)
         if refusal:
             raise GpuPlacementRefused(refusal)
     hardware = cfg.get('hardware_settings')
-    if _explicit_index(wanted) in reserved_gpus(hardware):
-        size = server_model_size_gb({**existing, **patch}, cfg)
-        refusal = reserved_refusal(hardware, wanted, size, existing)
-        if refusal:
-            raise GpuPlacementRefused(refusal)
+    if _explicit_index(wanted) not in reserved_gpus(hardware):
+        return
+    merged = {**existing, **patch}
+    if not moved and all(
+        str(merged.get(key) or '') == str(existing.get(key) or '') for key in ENGINE_FILE_KEYS
+    ):
+        return
+    refusal = reserved_refusal(hardware, wanted, server_model_size_gb(merged, cfg), merged)
+    if refusal:
+        raise GpuPlacementRefused(refusal)
 
 
 def runtime_gpu_choice(
