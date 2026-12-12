@@ -163,7 +163,10 @@ def test_router_spawn_passes_the_hidden_env(monkeypatch, tmp_path):
 
 
 # Ilan, 12 Dec 2026 17:32: one named engine may use the reserved card.
-ALLOW = {**HARDWARE, 'reserved_allow_server_ids': ['nexus-qwen38-rco']}
+ALLOW = {
+    **HARDWARE, 'reserved_allow_server_ids': ['nexus-qwen38-rco'],
+    'reserved_allow_models': {'nexus-qwen38-rco': {'model': 'C:/models/rco.gguf'}},
+}
 ALLOWED = {
     'id': 'nexus-qwen38-rco', 'port': 8912, 'gpu_device': '0', 'gpu_locked': True,
     'target_path': 'C:/models/rco.gguf',
@@ -218,4 +221,159 @@ def test_changing_only_the_allow_list_reloads_no_engine():
         response = client.patch('/api/hardware', json={'reserved_allow_server_ids': ['nexus-qwen38-rco']})
     assert response.status_code == 200, response.text
     assert response.json()['hardware_settings']['reserved_allow_server_ids'] == ['nexus-qwen38-rco']
+    assert plan.call_args.kwargs['force_reload'] is False
+
+
+# Tester gate, 12 Dec 2026 20:59 IST, guard-probe.txt (the exception followed the engine id):
+#   D  config save gives the listed engine Gemma 31B: HTTP 200, saved model = Gemma-31B.gguf, gpu = 1
+#   E  then a normal load of that engine (20 GB):     ALLOWED on the TITAN
+# Ilan: allow ONLY Qwen 3.8 RCO on GPU 1.
+def _pinned_setup(tmp_path):
+    files = {
+        name: tmp_path / f'{name}.gguf'
+        for name in ('rco', 'rco-draft', 'rco-mmproj', 'gemma', 'big-draft', 'big-mmproj')
+    }
+    for item in files.values():
+        item.write_bytes(b'x')
+    paths = {name: str(item) for name, item in files.items()}
+    hardware = {
+        **HARDWARE,
+        'reserved_allow_server_ids': ['nexus-qwen38-rco'],
+        'reserved_allow_models': {'nexus-qwen38-rco': {
+            'model': paths['rco'], 'draft': paths['rco-draft'], 'mmproj': paths['rco-mmproj'],
+        }},
+    }
+    engine = {
+        'id': 'nexus-qwen38-rco', 'port': 8912, 'gpu_device': '1', 'gpu_locked': True,
+        'profile': 'qwen-dflash', 'model_id': 'nexus-qwen38-rco', 'target_path': paths['rco'],
+        'draft_path': paths['rco-draft'], 'mmproj_path': paths['rco-mmproj'],
+    }
+    return paths, hardware, engine
+
+
+def _config_save(cfg, servers, **body):
+    from fastapi.testclient import TestClient
+
+    import api.app as app_module
+
+    saved: dict = {}
+    with patch.object(app_module, 'load_config', return_value=cfg), \
+         patch.object(app_module, '_save_config_checked', side_effect=lambda c: saved.update(c)), \
+         patch.object(gpu_lock, 'server_model_size_gb', return_value=20.0):
+        client = TestClient(app_module.app, client=('127.0.0.1', 5000), base_url='http://127.0.0.1')
+        response = client.put('/api/config', json={'servers': servers, **body})
+    return response, saved
+
+
+@pytest.mark.parametrize('swap', [
+    {'target_path': 'gemma'}, {'draft_path': 'big-draft'}, {'mmproj_path': 'big-mmproj'},
+])
+@pytest.mark.parametrize('locked', [True, False])
+def test_config_save_cannot_hand_the_listed_engine_another_model(tmp_path, swap, locked):
+    paths, hardware, engine = _pinned_setup(tmp_path)
+    engine = {**engine, 'gpu_locked': locked}
+    cfg = {'servers': [dict(engine)], 'hardware_settings': hardware}
+    entry = {**engine, **{key: paths[name] for key, name in swap.items()}}
+    response, saved = _config_save(cfg, [entry])
+    assert response.status_code == 409, response.text
+    assert response.json()['detail']['error'] == 'gpu_reserved'
+    assert saved == {}
+
+
+def test_config_save_checks_the_stored_pin_not_the_one_sent_with_it(tmp_path):
+    paths, hardware, engine = _pinned_setup(tmp_path)
+    cfg = {'servers': [dict(engine)], 'hardware_settings': hardware}
+    new_pin = {'nexus-qwen38-rco': {'model': paths['gemma']}}
+    response, saved = _config_save(
+        cfg, [{**engine, 'target_path': paths['gemma']}],
+        hardware_settings={'reserved_allow_models': new_pin},
+    )
+    assert response.status_code == 409, response.text
+    assert saved == {}
+
+
+def test_config_save_that_leaves_the_engine_alone_still_works(tmp_path):
+    _paths, hardware, engine = _pinned_setup(tmp_path)
+    cfg = {'servers': [dict(engine)], 'hardware_settings': hardware}
+    response, saved = _config_save(cfg, [dict(engine)])
+    assert response.status_code == 200, response.text
+    assert saved['servers'][0]['gpu_device'] == '1'
+
+
+def test_load_of_a_listed_engine_is_checked_against_the_pin(tmp_path):
+    paths, hardware, engine = _pinned_setup(tmp_path)
+    assert gpu_lock.reserved_refusal(hardware, '1', 20.0, engine) is None
+    for swap in ({'target_path': paths['gemma']}, {'draft_path': paths['big-draft']},
+                 {'mmproj_path': paths['big-mmproj']}, {'target_path': ''}):
+        refusal = gpu_lock.reserved_refusal(hardware, '1', 20.0, {**engine, **swap})
+        assert refusal and refusal['error'] == 'gpu_reserved', swap
+
+
+def test_listed_engine_with_no_pinned_file_is_refused(tmp_path):
+    _paths, hardware, engine = _pinned_setup(tmp_path)
+    for pins in ({}, {'nexus-qwen38-rco': {}}, {'other': {'model': engine['target_path']}}):
+        refusal = gpu_lock.reserved_refusal(
+            {**hardware, 'reserved_allow_models': pins}, '1', 20.0, engine,
+        )
+        assert refusal and refusal['error'] == 'gpu_reserved', pins
+
+
+def test_patch_is_checked_against_the_pin_when_the_gpu_does_not_change(tmp_path):
+    paths, hardware, engine = _pinned_setup(tmp_path)
+    cfg = {'hardware_settings': hardware}
+    with patch.object(gpu_lock, 'server_model_size_gb', return_value=20.0):
+        gpu_lock.check_engine_patch(engine, {'context_size': 16384}, cfg=cfg)
+        for change in ({'mmproj_path': paths['big-mmproj']}, {'target_path': paths['gemma']},
+                       {'draft_path': paths['big-draft']}):
+            with pytest.raises(gpu_lock.GpuPlacementRefused):
+                gpu_lock.check_engine_patch(engine, change, cfg=cfg)
+
+
+def _write_preset(server, hardware):
+    from core import model_presets
+
+    with patch.object(model_presets, '_dflash_pair_preflight', return_value={'compatible': True}):
+        return model_presets.write_server_preset(server, cfg={'servers': [], 'hardware_settings': hardware})
+
+
+def test_no_preset_is_written_for_another_model_on_the_reserved_card(tmp_path, monkeypatch):
+    """Every engine start and load goes through the preset, whatever route changed the engine."""
+    from core import model_presets, vision_setup
+
+    monkeypatch.setattr(model_presets, 'PRESET_DIR', tmp_path / 'presets')
+    monkeypatch.setattr(vision_setup, '_is_allowed_model_path', lambda *args: True)
+    paths, hardware, engine = _pinned_setup(tmp_path)
+    assert 'rco.gguf' in _write_preset(engine, hardware).read_text(encoding='utf-8')
+    for swap in ({'target_path': paths['gemma']}, {'mmproj_path': paths['big-mmproj']}):
+        with pytest.raises(ValueError, match='reserved'):
+            _write_preset({**engine, **swap}, hardware)
+    # A model on the free card is none of the pin's business.
+    _write_preset({**engine, 'gpu_device': '0', 'target_path': paths['gemma']}, hardware)
+
+
+def test_settings_keep_the_pinned_files(tmp_path):
+    paths, hardware, _engine = _pinned_setup(tmp_path)
+    hw = normalize_hardware_settings(hardware)
+    assert hw['reserved_allow_models'] == hardware['reserved_allow_models']
+    plain = normalize_hardware_settings({'reserved_allow_models': {' a ': paths['rco'], 'b': {}, 'c': 7}})
+    assert plain['reserved_allow_models'] == {'a': {'model': paths['rco']}}
+    assert normalize_hardware_settings(HARDWARE)['reserved_allow_models'] == {}
+
+
+def test_changing_only_the_pin_reloads_no_engine(tmp_path):
+    from fastapi.testclient import TestClient
+
+    import api.app as app_module
+    from core import hardware_apply
+
+    paths, _hardware, _engine = _pinned_setup(tmp_path)
+    cfg = {'servers': [], 'hardware_settings': dict(HARDWARE)}
+    pin = {'nexus-qwen38-rco': {'model': paths['rco']}}
+    with patch.object(app_module, 'load_config', return_value=cfg), \
+         patch.object(app_module, '_save_config_checked'), \
+         patch.object(hardware_apply, 'hardware_reload_plan', return_value={}) as plan:
+        client = TestClient(app_module.app, client=('127.0.0.1', 5000), base_url='http://127.0.0.1')
+        response = client.patch('/api/hardware', json={'reserved_allow_models': pin})
+    assert response.status_code == 200, response.text
+    assert response.json()['hardware_settings']['reserved_allow_models'] == pin
     assert plan.call_args.kwargs['force_reload'] is False

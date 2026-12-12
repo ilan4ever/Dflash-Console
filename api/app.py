@@ -922,6 +922,7 @@ class HardwarePatch(BaseModel):
     reserved_gpu_indices: list[int] | None = None
     reserved_gpu_label: str | None = Field(default=None, max_length=40)
     reserved_allow_server_ids: list[str] | None = None
+    reserved_allow_models: dict[str, Any] | None = None
 
 
 class GpuOwnershipCheckRequest(BaseModel):
@@ -1646,7 +1647,11 @@ def put_config(body: ConfigPatch, request: Request = None) -> dict[str, Any]:  #
                 _check_engine_gpu_patch(cfg, old, entry)
                 # A save that does not mention the lock keeps it.
                 entry = {'gpu_locked': True, 'gpu_device': old.get('gpu_device'), **entry}
-            incoming.append(normalize_server(entry))
+            saved = normalize_server(entry)
+            # The saved entry replaces the stored one, so check it as a whole
+            # against the stored hardware settings (not ones sent along).
+            _check_engine_gpu_patch(cfg, normalize_server(old) if old else {}, saved)
+            incoming.append(saved)
         cfg['servers'] = incoming
         data.pop('servers')
     if 'hardware_settings' in data and isinstance(data['hardware_settings'], dict):
@@ -1839,9 +1844,8 @@ def patch_hardware(body: HardwarePatch) -> dict[str, Any]:
         **body.model_dump(exclude_none=True),
     })
     # The allow-list only decides about future loads: nothing running is reloaded for it.
-    settings_changed = (
-        {**merged, 'reserved_allow_server_ids': []} != {**previous, 'reserved_allow_server_ids': []}
-    )
+    allow_list = {'reserved_allow_server_ids': [], 'reserved_allow_models': {}}
+    settings_changed = {**merged, **allow_list} != {**previous, **allow_list}
     cfg['hardware_settings'] = merged
     _save_config_checked(cfg)
     # A running engine may have been adopted after a Console restart, or a

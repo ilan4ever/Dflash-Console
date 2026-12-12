@@ -2,7 +2,10 @@
 
 - `gpu_locked` (per engine): the Console never changes that engine's `gpu_device`, and refuses a request naming another GPU.
 - `hardware_settings.reserved_gpu_indices`: cards kept for something else. No model over 1 GB is placed there.
-- `hardware_settings.reserved_allow_server_ids`: engines that may use a reserved card anyway. It covers only the listed engine loading its own `target_path`; another model sent through that engine is still refused. Changing this list alone reloads nothing.
+- `hardware_settings.reserved_allow_server_ids`: engines that may use a reserved card anyway, **only with the model files pinned for them**. A listed engine with no pin is refused.
+- `hardware_settings.reserved_allow_models`: the pin, engine id to files: `{"<engine id>": {"model": "<file>", "draft": "<file>", "mmproj": "<file>"}}` (`draft` and `mmproj` only if the engine uses them). Set it with `PATCH /api/hardware`. Changing either setting reloads nothing.
+
+The pin is checked on load, on `PATCH` of an engine, on a config save or import (against the pin already stored, not one sent in the same request) and again when the router preset is written. Another target, draft or vision file is refused, however the engine entry was changed.
 
 The Console's OpenAI chat route loads an engine that is on when a request arrives. A listed engine pinned to a reserved card can therefore be loaded there by any such request, not only by an explicit load. The Claude-style `/v1/messages` route never loads.
 
@@ -23,4 +26,4 @@ To end the exception:
 
 1. Unload the engine: `POST /api/servers/nexus-qwen38-rco/unload`
 2. `PATCH /api/servers/nexus-qwen38-rco` with `{"gpu_device": "0", "gpu_locked": false}`, then with `{"gpu_locked": true}`
-3. `PATCH /api/hardware` with `{"reserved_allow_server_ids": []}`
+3. `PATCH /api/hardware` with `{"reserved_allow_server_ids": [], "reserved_allow_models": {}}`
