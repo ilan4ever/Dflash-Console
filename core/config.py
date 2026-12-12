@@ -570,6 +570,25 @@ def _server_id_list(raw: Any) -> list[str]:
     return sorted({item.strip() for item in raw if isinstance(item, str) and item.strip()})
 
 
+def _pinned_model_files(raw: Any) -> dict[str, dict[str, str]]:
+    """Engine id -> the files that engine may load on a reserved card."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    for server_id, files in raw.items():
+        if isinstance(files, str):
+            files = {'model': files}
+        if not isinstance(files, dict):
+            continue
+        clean = {
+            key: files[key].strip() for key in ('model', 'draft', 'mmproj')
+            if isinstance(files.get(key), str) and files[key].strip()
+        }
+        if str(server_id).strip() and clean.get('model'):
+            out[str(server_id).strip()] = clean
+    return out
+
+
 def normalize_hardware_settings(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raw = {}
@@ -616,6 +635,7 @@ def normalize_hardware_settings(raw: Any) -> dict[str, Any]:
         }),
         'reserved_gpu_label': str(raw.get('reserved_gpu_label') or '').strip()[:40],
         'reserved_allow_server_ids': _server_id_list(raw.get('reserved_allow_server_ids')),
+        'reserved_allow_models': _pinned_model_files(raw.get('reserved_allow_models')),
         'gpu_ownership_policy': ownership_policy,
     }
 

@@ -2016,7 +2016,8 @@ def load_server_checkpoint(
             config.get('hardware_settings'),
             entry.get('gpu_device'),
             server_model_size_gb(sized, config),
-            stored,
+            # The files about to be loaded, under the stored engine's id.
+            {**entry, 'id': stored.get('id')},
             model_path=model_path or '',
         )
     if refusal:
