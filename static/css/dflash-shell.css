@@ -20,7 +20,7 @@
   --bg-input: #14141a;
   --border: #252530;
   --border-soft: #1a1a22;
-  --text: #e8e8ec;
+  --text: #c3ccd6;
   --text-muted: #8b8b98;
   --text-dim: #5c5c68;
   --accent: #011612;
@@ -3572,7 +3572,7 @@ html.df-narrow .lm-gpu-other-tooltip {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: rgba(226, 232, 240, 0.9);
+  color: #d5dce3;
   font-variant-numeric: tabular-nums;
 }
 
@@ -3600,7 +3600,7 @@ html.df-narrow .lm-gpu-other-tooltip {
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.38);
   background: rgba(30, 41, 59, 0.62);
-  color: #e2e8f0;
+  color: #d5dce3;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -5099,7 +5099,7 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop:is(.ready, .loading, .eje
   border-radius: 7px;
   border-color: rgba(45, 212, 191, 0.52);
   background: linear-gradient(180deg, #0b6657 0%, #08483f 100%);
-  color: #d5fff5;
+  color: #c3ccd6;
   font-weight: 800;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -5191,12 +5191,12 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop:is(.ready, .loading, .eje
 
 .df-shell .lm-engine-head-vram .val {
   font-weight: 400;
-  color: rgba(241, 245, 249, 0.95);
+  color: #d5dce3;
 }
 
 .df-shell .lm-engine-head-disk .val {
   font-weight: 400;
-  color: rgba(241, 245, 249, 0.95);
+  color: #d5dce3;
 }
 
 .df-shell .lm-engine-head-vram-ctx {
@@ -5230,7 +5230,7 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop:is(.ready, .loading, .eje
 
 .df-shell .lm-engine-head-ctx .val {
   font-weight: 400;
-  color: rgba(241, 245, 249, 0.95);
+  color: #d5dce3;
 }
 
 /* Slot multiplier next to the per-slot context ("CTX 32K x2"). */
@@ -5454,7 +5454,7 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop:is(.ready, .loading, .eje
   font-weight: 650;
   line-height: 1.2;
   letter-spacing: 0.01em;
-  color: #dbeafe;
+  color: #c3ccd6;
   padding: 1px 6px;
   border-radius: 999px;
   background: rgba(37, 99, 235, 0.28);
