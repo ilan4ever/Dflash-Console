@@ -3913,7 +3913,7 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop .lm-external-detail-line 
 }
 
 .df-shell .lm-model-card-compact .lm-model-card-metric.lm-model-card-tag-metric {
-  color: #e5e7eb;
+  color: #c3ccd6;
 }
 
 .df-shell .lm-model-card-compact .lm-model-card-metric .lbl,
@@ -3937,12 +3937,12 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop .lm-external-detail-line 
 }
 
 .df-shell .lm-model-card-compact .lm-model-card-token-metric.is-live {
-  color: #fff;
+  color: #c3ccd6;
   font-weight: 600;
 }
 
 .df-shell .lm-model-card-compact .lm-model-card-token-metric.is-live .lbl {
-  color: rgba(255, 255, 255, 0.72);
+  color: #c3ccd6;
 }
 
 .df-shell .lm-model-card-compact .lm-model-card-token-separator {
@@ -3978,7 +3978,7 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop .lm-external-detail-line 
 }
 
 .df-shell .lm-model-card-compact.selected .lm-model-card-token-metric.is-live {
-  color: #fff;
+  color: #c3ccd6;
 }
 
 .df-shell .lm-model-card-compact.selected .lm-model-card-token-metric.lm-model-card-token-last {
@@ -3991,7 +3991,7 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop .lm-external-detail-line 
 }
 
 .df-shell .lm-model-card-compact.selected .lm-model-card-metric.lm-model-card-tag-metric {
-  color: #e5e7eb;
+  color: #c3ccd6;
 }
 
 .df-shell .lm-model-card-compact.selected .lm-model-card-metric.lm-model-card-tag-metric .lbl {
@@ -5543,7 +5543,7 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop:is(.ready, .loading, .eje
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #ecfdf5;
+  color: #c3ccd6;
   background: rgba(6, 78, 59, 0.55);
   border: 1px solid rgba(74, 222, 128, 0.35);
   white-space: nowrap;
@@ -5603,7 +5603,7 @@ html:not(.df-narrow) .df-shell .lm-engine-card-desktop:is(.ready, .loading, .eje
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
-  color: rgba(226, 232, 240, 0.78);
+  color: #c3ccd6;
   line-height: 1.2;
   text-align: right;
   white-space: nowrap;
@@ -10243,12 +10243,12 @@ body.lm-resizing-chat-sidebar {
 }
 
 .df-shell .lm-model-card-metric.lm-stack-disk .lm-stack-disk-total {
-  color: #e2e8f0;
+  color: #c3ccd6;
   font-weight: 600;
 }
 
 .df-shell .lm-model-card-compact.selected .lm-model-card-metric.lm-stack-disk .lm-stack-disk-total {
-  color: #f8fafc;
+  color: #c3ccd6;
 }
 
 /* Keep every side of the DFlash ready-to-load frame exactly one pixel. */

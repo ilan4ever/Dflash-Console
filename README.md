@@ -22,7 +22,7 @@ Loading a model on that GPU runs it on the other computer. If the file is not
 there yet, it is downloaded there first. Short steps:
 [docs/SHARE-A-GPU.md](./docs/SHARE-A-GPU.md).
 
-**Developer:** ILAN AVIV · **UI:** [http://127.0.0.1:8900/](http://127.0.0.1:8900/) · **Version:** v0.3.303
+**Developer:** ILAN AVIV · **UI:** [http://127.0.0.1:8900/](http://127.0.0.1:8900/) · **Version:** v0.3.304
 
 ## Download (Windows)
 
@@ -172,7 +172,7 @@ Typical first session:
 3. For a DFlash GGUF, right-click and **Find and attach draft** if you want speculative decoding.
 4. Chat in the **Playground**, or point any OpenAI client at `http://127.0.0.1:8001/v1` with optional `X-DFlash-Client: YourApp` so **Engines** shows who is using each model.
 
-### Recent improvements (v0.3.303)
+### Recent improvements (v0.3.304)
 
 - **Linux: Update now** — when a new release is out, a pop-up offers **Update now**: the Console downloads it, installs it and restarts by itself (about a minute). Before, the notice only said to pull the code and restart. Installs older than 0.3.303 need one manual update (`git pull`, then restart) to get it
 - **Updates in the background** — a new version downloads and installs next to the running one while you keep working; **Restart to update** switches to it in under a minute. Updating to this version still uses the setup window once; the updates after it install in the background
