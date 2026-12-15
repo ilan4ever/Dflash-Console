@@ -805,7 +805,47 @@
       ? 'auto_switch'
       : 'reject';
     renderGpuList();
+    void renderModelPriorities();
     filling = false;
+  }
+
+  async function renderModelPriorities() {
+    const host = document.getElementById('settingsModelPriorities');
+    if (!host || !hardwareDraft) return;
+    let servers = [];
+    try {
+      const data = await api('/api/servers');
+      servers = (data.all_servers || data.servers || []).filter((row) => row.enabled !== false);
+    } catch (_err) {
+      servers = [];
+    }
+    const saved = new Map((hardwareDraft.model_priorities || []).map((row) => [row.server_id, row]));
+    const rows = servers.map((server) => {
+      const row = saved.get(server.id) || {};
+      const prio = row.priority ?? 5;
+      const options = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        .map((n) => `<option value="${n}"${n === prio ? ' selected' : ''}>${n === 0 ? '0 untouchable' : n}</option>`)
+        .join('');
+      return `<div class="lm-setting-row" data-priority-row="${escapeHtml(server.id)}">
+        <div><strong>${escapeHtml(server.label || server.id)}</strong></div>
+        <input class="lm-input" data-priority-role maxlength="40" placeholder="role (e.g. Researcher)" value="${escapeHtml(row.role || '')}">
+        <select class="lm-select" data-priority-value aria-label="Priority">${options}</select>
+      </div>`;
+    }).join('');
+    host.innerHTML = rows || '<p class="lm-setting-desc">No engines yet.</p>';
+    host.querySelectorAll('input,select').forEach((el) => el.addEventListener('change', scheduleHardwareSave));
+  }
+
+  function readModelPriorities() {
+    const host = document.getElementById('settingsModelPriorities');
+    if (!host || !host.querySelector('[data-priority-row]')) return null;
+    return [...host.querySelectorAll('[data-priority-row]')]
+      .map((row) => ({
+        server_id: row.dataset.priorityRow,
+        role: row.querySelector('[data-priority-role]')?.value.trim() || '',
+        priority: Number(row.querySelector('[data-priority-value]')?.value ?? 5),
+      }))
+      .filter((row) => row.priority !== 5 || row.role);
   }
 
   function readHardwareDraftFromForm() {
@@ -817,6 +857,8 @@
     hardwareDraft.gpu_ownership_policy = document.getElementById('settingsGpuOwnershipPolicy')?.value === 'auto_switch'
       ? 'auto_switch'
       : 'reject';
+    const priorities = readModelPriorities();
+    if (priorities) hardwareDraft.model_priorities = priorities;
     if (!Array.isArray(hardwareDraft.enabled_gpu_indices) || !hardwareDraft.enabled_gpu_indices.length) {
       hardwareDraft.enabled_gpu_indices = (hardwareData?.gpus || []).map((g) => Number(g.index));
     }

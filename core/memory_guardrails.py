@@ -553,13 +553,21 @@ def plan_engine_gpu_launch(server: dict[str, Any], cfg: dict[str, Any]) -> dict[
 CARD_BUDGET_RATIO = 0.90
 
 
-def _card_over_budget(plan: dict[str, Any], loaded_rows: list[dict[str, Any]]) -> str | None:
-    """Message when this load would take a card past 90% of its total VRAM, else None."""
+def _card_over_budget(
+    plan: dict[str, Any],
+    loaded_rows: list[dict[str, Any]],
+    cfg: dict[str, Any] | None = None,
+    server_id: str = '',
+) -> dict[str, Any] | None:
+    """Refusal payload when this load would take a card past 90% of its total VRAM, else None."""
+    from core.load_refusal import build_refusal, priority_of, role_of, running_rows
+
     for item in plan.get('allocations') or []:
         total = float(item.get('vram_gb') or 0.0)
         if total <= 0:
             continue
-        used = total - float(item.get('vram_free_gb') or 0.0)
+        free = float(item.get('vram_free_gb') or 0.0)
+        used = total - free
         need = float(item.get('required_gb') or 0.0)
         if (used + need) / total <= CARD_BUDGET_RATIO:
             continue
@@ -567,17 +575,35 @@ def _card_over_budget(plan: dict[str, Any], loaded_rows: list[dict[str, Any]]) -
             index = int(item.get('index'))
         except (TypeError, ValueError):
             index = None
-        names = [
-            f"{row.get('label') or row.get('id')} (port {row.get('port')}, ~{float(row.get('estimated_gb') or 0.0):.1f} GB)"
-            for row in loaded_rows
+        here = [
+            row for row in loaded_rows
             if index is None or row.get('gpu_index') in (None, index)
         ]
-        running = '; '.join(names) if names else 'other programs'
+        running = running_rows(cfg, here)
+        names = '; '.join(f"{r['label']} (port {r['port']}, ~{r['gb']:.1f} GB)" for r in running) or 'other programs'
         card = f'GPU {index}' if index is not None else 'the GPU'
-        return (
+        message = (
             f'Refused: this load would take {card} to about {(used + need) / total * 100:.0f}% '
             f'({used + need:.1f} of {total:.1f} GB), over the 90% limit. '
-            f'Already running there: {running}. Unload one first.'
+            f'Already running there: {names}. Unload one first.'
+        )
+        reason = 'card_over_90'
+        mine = priority_of(cfg, server_id)
+        higher = [r for r in running if r['priority'] < mine]
+        if higher:
+            top = higher[0]
+            who = top['role'] or top['label']
+            reason = 'lower_priority'
+            message = (
+                f"Refused: {who} ({top['label']}) has higher priority on {card} and this load "
+                f'would take it to about {(used + need) / total * 100:.0f}% (over 90%). '
+                f'The Console never unloads it automatically; unload a model yourself or load on another card.'
+            )
+        elif running and mine < min(r['priority'] for r in running):
+            message += ' (This model has the higher priority, but the Console never unloads the other one by itself.)'
+        return build_refusal(
+            reason, message, card=index, card_name=str(item.get('name') or ''),
+            free_gb=free, need_gb=need, running=running,
         )
     return None
 
@@ -623,10 +649,11 @@ def assess_load(
                 f"{normalize_hardware_settings(cfg.get('hardware_settings')).get('max_vram_usage_gb', 0.0):.1f} GB."
             ),
         })
-    elif _card_over_budget(plan, loaded_rows) is not None:
+    elif (refusal := _card_over_budget(plan, loaded_rows, cfg, server_id)) is not None:
         plan.update({
             'level': 'block',
-            'message': _card_over_budget(plan, loaded_rows),
+            'message': refusal['message'],
+            'refusal': refusal,
         })
     elif float(plan.get('usage_ratio') or 0.0) >= 0.85:
         plan.update({
@@ -638,7 +665,23 @@ def assess_load(
             'level': 'ok',
             'message': '',
         })
+    if plan.get('level') == 'block' and not plan.get('refusal'):
+        from core.load_refusal import build_refusal, running_rows
+
+        alloc = (plan.get('allocations') or [{}])[0]
+        try:
+            card = int(alloc.get('index'))
+        except (TypeError, ValueError):
+            card = None
+        plan['refusal'] = build_refusal(
+            'insufficient_vram', str(plan.get('message') or 'insufficient VRAM'),
+            card=card, card_name=str(alloc.get('name') or ''),
+            free_gb=alloc.get('vram_free_gb'), need_gb=alloc.get('required_gb'),
+            running=running_rows(cfg, loaded_rows),
+        )
     if plan.get('level') == 'block':
         _attach_unload_first(plan)
+        if plan.get('refusal'):
+            plan['refusal']['message'] = str(plan.get('message') or plan['refusal']['message'])
     plan['estimated_gb'] = plan.get('gpu_required_gb', 0.0)
     return plan

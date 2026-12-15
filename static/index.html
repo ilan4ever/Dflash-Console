@@ -1204,6 +1204,15 @@ try {
                   </select>
                 </div>
               </section>
+              <section class="lm-settings-section">
+                <div class="lm-settings-section-head">
+                  <div>
+                    <strong>Model priority</strong>
+                    <p class="lm-setting-desc">When two models want the same GPU, the lower priority one is refused with a clear warning (HTTP 409, <code>refused: true</code>). The Console never unloads a higher priority model to make room. 0 = untouchable, 1 = most important, 9 = least. Unlisted engines count as 5.</p>
+                  </div>
+                </div>
+                <div class="lm-priority-table" id="settingsModelPriorities"></div>
+              </section>
             </div>
 
             <div class="lm-settings-panel" data-settings-panel="hw-live">

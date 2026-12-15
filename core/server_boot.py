@@ -1067,7 +1067,25 @@ def duplicate_load_detail(elsewhere: dict[str, Any]) -> dict[str, Any]:
         if server_id
         else 'Unload the other copy before loading again.'
     )
+    from core.load_refusal import build_refusal
+
+    refusal = build_refusal(
+        'same_model_running',
+        (
+            f'Refused: the same model is already loaded on {label}{port_text}. {use_hint}'
+        ),
+        card=elsewhere.get('card'),
+        card_name=str(elsewhere.get('cardName') or ''),
+        free_gb=elsewhere.get('freeGB'),
+        need_gb=elsewhere.get('needGB'),
+        running=[{
+            'id': server_id, 'label': label, 'port': port or None,
+            'gb': elsewhere.get('runningGB'), 'priority': elsewhere.get('priority'), 'role': '',
+        }],
+    )
+    refusal.pop('message')
     return {
+        **refusal,
         'error': 'model_already_loaded_elsewhere',
         'message': (
             (
@@ -1747,7 +1765,7 @@ def find_target_loaded_elsewhere(
                 loaded = []
         if not loaded:
             continue
-        return {
+        found = {
             'server_id': other_id,
             'label': str(other.get('label') or other_id),
             'port': port,
@@ -1755,7 +1773,32 @@ def find_target_loaded_elsewhere(
             'requested_target_path': target,
             'match': 'same_model_family' if other.get('_same_family') else 'same_checkpoint',
         }
+        found.update(_card_numbers(server, other, config))
+        return found
     return None
+
+
+def _card_numbers(server: dict[str, Any], other: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+    """Card index, free and needed GB for a refusal answer. Best effort, never raises."""
+    from core.load_refusal import priority_of
+
+    out: dict[str, Any] = {'priority': priority_of(cfg, str(other.get('id') or ''))}
+    try:
+        from core.memory_guardrails import _estimate_load_gb, _gpu_snapshot
+
+        card = _engine_card_index(server, cfg)
+        if card is None:
+            card = _engine_card_index(other, cfg)
+        out['card'] = card
+        out['needGB'] = _estimate_load_gb(normalize_server(dict(server)), cfg)
+        out['runningGB'] = _estimate_load_gb(normalize_server(dict(other)), cfg)
+        for gpu in _gpu_snapshot(cfg):
+            if card is not None and int(gpu.get('index')) == card:
+                out['cardName'] = str(gpu.get('name') or '')
+                out['freeGB'] = gpu.get('vram_free_gb')
+    except Exception:
+        pass
+    return out
 
 
 def _running_model_paths(rows: list[dict[str, Any]]) -> list[str]:

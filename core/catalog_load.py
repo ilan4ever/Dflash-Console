@@ -465,7 +465,15 @@ def execute_catalog_load(
 
     check = assess_load(candidate, cfg=config)
     if check.get('level') == 'block':
-        raise HTTPException(status_code=400, detail=str(check.get('message') or 'insufficient VRAM'))
+        from core.load_audit import record as _audit_record
+        from core.load_refusal import build_refusal
+
+        refusal = check.get('refusal') or build_refusal(
+            'insufficient_vram', str(check.get('message') or 'insufficient VRAM'), card=None,
+        )
+        _audit_record('load', str(candidate.get('id') or ''), loaded_by or 'unknown',
+                      outcome='refused', detail=str(refusal.get('message') or ''))
+        raise HTTPException(status_code=409, detail={**refusal, 'error': 'insufficient_vram'})
     result = load_server_checkpoint(candidate, cfg=config, model_path=resolved_path, model_id=model_id)
     if not result.get('success'):
         raise HTTPException(status_code=400, detail=result.get('error') or 'load failed')

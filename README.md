@@ -310,6 +310,37 @@ model; callers should poll `/api/servers/{id}/chat-ready` or retry a 503 marked
 `insufficient_vram`, the free/required VRAM, and an `unload_first` list. Console
 never silently kills unrelated GPU applications. See [docs/API.md](./docs/API.md)
 for request examples and the complete status/error matrix.
+#### A refused load (for apps that ask Console to load a model)
+
+Console does not try a load that cannot fit. It answers **HTTP 409** and the
+JSON body (under FastAPI's `detail`) below, writes the refusal to
+`logs/load-audit.log` (every load, unload and refusal, with the asking app),
+and changes nothing on the GPU:
+
+```json
+{
+  "refused": true,
+  "reason": "card_over_90",
+  "message": "Refused: this load would take GPU 0 to about 97% ... Already running there: Gemma 31B DFlash (port 8091) ...",
+  "card": 0, "cardName": "NVIDIA GeForce RTX 4090 D",
+  "freeGB": 23.0, "needGB": 21.4,
+  "running": [{"id": "gemma-31b-dflash", "label": "Gemma 31B DFlash", "port": 8091,
+               "gb": 20.1, "priority": 1, "role": "Researcher"}],
+  "retryable": false,
+  "error": "insufficient_vram"
+}
+```
+
+`reason` is one of `card_over_90` (the card would pass 90% of its memory),
+`same_model_running` (the same model, or another file of it, already runs on
+that card: use the engine in `running[0].id` instead), `lower_priority` (a
+higher-priority model holds the card, see Settings > GPU > Model priority) or
+`insufficient_vram` (it does not fit at all). Do not retry in a loop: use the
+running copy, load on another card, or ask the user to unload something.
+Console never unloads another model to make room, and never touches the card
+reserved for dictation. The same body is used by `POST /api/models/load`,
+`POST /api/servers/{id}/load` and `/start`. `error` stays for older callers.
+
 Engine context is sized per request: `X-DFlash-Min-Context` sets a hard floor,
 `X-DFlash-Optimal-Context` a preference, and parallel slots are derived from the
 apps that actually share the model — see

@@ -304,7 +304,20 @@ def enforce_gpu_ownership(
                 for row in conflicts
                 if row.get('owner_type') == 'console' and str(row.get('owner_id') or '')
             })
-            protected = [row for row in conflicts if row.get('owner_type') != 'console']
+            from core.load_refusal import priority_of
+
+            mine = priority_of(cfg, target_server_id or str(candidate.get('id') or ''))
+            # A model of higher priority (and an untouchable one, priority 0) is never
+            # unloaded to make room: the new load is refused instead.
+            console_ids = [
+                sid for sid in console_ids
+                if priority_of(cfg, sid) != 0 and priority_of(cfg, sid) >= mine
+            ]
+            protected = [
+                row for row in conflicts
+                if row.get('owner_type') != 'console'
+                or str(row.get('owner_id') or '') not in console_ids
+            ]
             if not protected:
                 for server_id in console_ids:
                     try:

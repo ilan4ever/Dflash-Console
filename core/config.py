@@ -570,6 +570,27 @@ def _server_id_list(raw: Any) -> list[str]:
     return sorted({item.strip() for item in raw if isinstance(item, str) and item.strip()})
 
 
+def _priority_table(raw: Any) -> list[dict[str, Any]]:
+    """Engine priority rows: 0 untouchable, 1 most important ... 9 least. First row per engine wins."""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in raw:
+        if not isinstance(row, dict):
+            continue
+        server_id = str(row.get('server_id') or '').strip()
+        if not server_id or server_id in seen:
+            continue
+        try:
+            priority = max(0, min(9, int(row.get('priority'))))
+        except (TypeError, ValueError):
+            continue
+        seen.add(server_id)
+        out.append({'server_id': server_id, 'role': str(row.get('role') or '').strip()[:40], 'priority': priority})
+    return out
+
+
 def _pinned_model_files(raw: Any) -> dict[str, dict[str, str]]:
     """Engine id -> the files that engine may load on a reserved card."""
     if not isinstance(raw, dict):
@@ -636,6 +657,7 @@ def normalize_hardware_settings(raw: Any) -> dict[str, Any]:
         'reserved_gpu_label': str(raw.get('reserved_gpu_label') or '').strip()[:40],
         'reserved_allow_server_ids': _server_id_list(raw.get('reserved_allow_server_ids')),
         'reserved_allow_models': _pinned_model_files(raw.get('reserved_allow_models')),
+        'model_priorities': _priority_table(raw.get('model_priorities')),
         'gpu_ownership_policy': ownership_policy,
     }
 

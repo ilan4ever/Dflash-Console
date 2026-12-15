@@ -104,7 +104,7 @@ def test_server_load_still_blocks_different_model_without_vram(monkeypatch):
     try:
         app.server_load('qwen-engine', request=type('Req', (), {'headers': {}})())
     except HTTPException as exc:
-        assert exc.status_code == 400
+        assert exc.status_code == 409  # refused loads answer 409 with {refused: true, ...}
         assert 'insufficient VRAM' in str(exc.detail)
     else:
         raise AssertionError('expected HTTPException')

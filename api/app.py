@@ -923,6 +923,7 @@ class HardwarePatch(BaseModel):
     reserved_gpu_label: str | None = Field(default=None, max_length=40)
     reserved_allow_server_ids: list[str] | None = None
     reserved_allow_models: dict[str, Any] | None = None
+    model_priorities: list[dict[str, Any]] | None = None
 
 
 class GpuOwnershipCheckRequest(BaseModel):
@@ -1844,7 +1845,7 @@ def patch_hardware(body: HardwarePatch) -> dict[str, Any]:
         **body.model_dump(exclude_none=True),
     })
     # The allow-list only decides about future loads: nothing running is reloaded for it.
-    allow_list = {'reserved_allow_server_ids': [], 'reserved_allow_models': {}}
+    allow_list = {'reserved_allow_server_ids': [], 'reserved_allow_models': {}, 'model_priorities': []}
     settings_changed = {**merged, **allow_list} != {**previous, **allow_list}
     cfg['hardware_settings'] = merged
     _save_config_checked(cfg)
@@ -4209,7 +4210,13 @@ def _audit_load_refusal(server_id: str, request: Request | None, reason: Any) ->
 
 
 def _vram_load_block_detail(check: dict[str, Any]) -> dict[str, Any]:
+    from core.load_refusal import build_refusal
+
+    refusal = check.get('refusal') or build_refusal(
+        'insufficient_vram', str(check.get('message') or 'insufficient VRAM'), card=None,
+    )
     return {
+        **refusal,
         'error': 'insufficient_vram',
         'message': str(check.get('message') or 'insufficient VRAM'),
         'unload_first': check.get('unload_first') or [],
@@ -4640,7 +4647,7 @@ def _ensure_server_ready_for_chat(
 
     check = assess_load(server, cfg=cfg)
     if check.get('level') == 'block':
-        raise HTTPException(status_code=400, detail=_vram_load_block_detail(check))
+        raise HTTPException(status_code=409, detail=_vram_load_block_detail(check))
 
     result = load_server_checkpoint(server, cfg=cfg)
     if not result.get('success'):
@@ -4912,7 +4919,7 @@ def server_load(server_id: str, request: Request, body: ServerLoadRequest | None
     check = assess_load(server, cfg=cfg)
     if check.get('level') == 'block':
         _audit_load_refusal(server_id, request, check.get('message'))
-        raise HTTPException(status_code=400, detail=_vram_load_block_detail(check))
+        raise HTTPException(status_code=409, detail=_vram_load_block_detail(check))
     result = load_server_checkpoint(
         server,
         cfg=cfg,
@@ -5778,7 +5785,7 @@ def server_start(server_id: str, request: Request) -> dict[str, Any]:
     server = _require_server(cfg, server_id)
     check = assess_load(server, cfg=cfg)
     if check.get('level') == 'block':
-        raise HTTPException(status_code=400, detail=_vram_load_block_detail(check))
+        raise HTTPException(status_code=409, detail=_vram_load_block_detail(check))
     if _auto_stop_other_servers(cfg, server_id):
         _invalidate_status_cache()
     result = start_server(server, cfg=cfg)
