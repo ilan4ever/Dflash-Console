@@ -1026,6 +1026,36 @@ def checkpoints_match(path_a: str, path_b: str) -> bool:
     return left_path.name.lower() == right_path.name.lower()
 
 
+_FAMILY_NOISE = re.compile(
+    r'^(i?q\d.*|qat|quant|quantized|compressed|gguf|it|instruct|dflash\d?|mtp|bf16|f16|fp16|f32|ud|xl|xxs|xs|[ksml]|\d+)$'
+)
+_FAMILY_SIZE = re.compile(r'^\d+(\.\d+)?b$')
+
+
+def model_family_key(path_or_id: str) -> str:
+    """Name of the base model without quant/variant words, e.g. ``gemma-31b``.
+
+    ``gemma-4-31B_q4_0-it.gguf`` and ``Gemma-31B-it-quant.gguf`` are two files
+    of the same Gemma 31B. Empty when the name has no parameter-size token, so
+    unrelated names never collide.
+    """
+    name = Path(str(path_or_id or '').replace('\\', '/')).name.lower()
+    if name.endswith('.gguf'):
+        name = name[:-5]
+    tokens = [t for t in re.split(r'[-_\s]+', name) if t and not _FAMILY_NOISE.match(t)]
+    if not any(_FAMILY_SIZE.match(t) for t in tokens):
+        return ''
+    return '-'.join(tokens)
+
+
+def _engine_card_index(server: dict[str, Any], cfg: dict[str, Any]) -> int | None:
+    """GPU index an engine is pinned to; ``None`` when it is not a single known card."""
+    raw = str(server.get('gpu_device') or '').strip().lower()
+    if raw.isdigit():
+        return int(raw)
+    return None
+
+
 def duplicate_load_detail(elsewhere: dict[str, Any]) -> dict[str, Any]:
     """Structured duplicate-load payload with a concrete server id agents can target."""
     server_id = str(elsewhere.get('server_id') or '').strip()
@@ -1040,7 +1070,12 @@ def duplicate_load_detail(elsewhere: dict[str, Any]) -> dict[str, Any]:
     return {
         'error': 'model_already_loaded_elsewhere',
         'message': (
-            f'This checkpoint is already loaded on {label}{port_text}. {use_hint}'
+            (
+                f'The same model (another file of it) is already loaded on {label}{port_text} '
+                f'on this card; a second copy would fill the GPU. {use_hint}'
+                if elsewhere.get('match') == 'same_model_family'
+                else f'This checkpoint is already loaded on {label}{port_text}. {use_hint}'
+            )
         ),
         'use_server_id': server_id,
         'hint': use_hint,
@@ -1669,9 +1704,21 @@ def find_target_loaded_elsewhere(
         if is_embedding_server(other):
             continue
         other_target = resolve_load_target_path(other, cfg=config)
-        if not other_target or not checkpoints_match(other_target, target):
+        if not other_target:
             continue
-        candidates.append({**other, '_resolved_target': other_target})
+        same_file = checkpoints_match(other_target, target)
+        same_family = False
+        if not same_file:
+            # Another file of the same base model (a different quant) on the same
+            # card is still a second copy of that model: refuse it too.
+            family = model_family_key(target)
+            if family and family == model_family_key(other_target):
+                mine = _engine_card_index(server, config)
+                theirs = _engine_card_index(other, config)
+                same_family = mine is None or theirs is None or mine == theirs
+        if not (same_file or same_family):
+            continue
+        candidates.append({**other, '_resolved_target': other_target, '_same_family': same_family})
 
     if not candidates:
         return None
@@ -1706,6 +1753,7 @@ def find_target_loaded_elsewhere(
             'port': port,
             'target_path': other.get('_resolved_target'),
             'requested_target_path': target,
+            'match': 'same_model_family' if other.get('_same_family') else 'same_checkpoint',
         }
     return None
 

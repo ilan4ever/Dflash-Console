@@ -550,6 +550,38 @@ def plan_engine_gpu_launch(server: dict[str, Any], cfg: dict[str, Any]) -> dict[
     }
 
 
+CARD_BUDGET_RATIO = 0.90
+
+
+def _card_over_budget(plan: dict[str, Any], loaded_rows: list[dict[str, Any]]) -> str | None:
+    """Message when this load would take a card past 90% of its total VRAM, else None."""
+    for item in plan.get('allocations') or []:
+        total = float(item.get('vram_gb') or 0.0)
+        if total <= 0:
+            continue
+        used = total - float(item.get('vram_free_gb') or 0.0)
+        need = float(item.get('required_gb') or 0.0)
+        if (used + need) / total <= CARD_BUDGET_RATIO:
+            continue
+        try:
+            index = int(item.get('index'))
+        except (TypeError, ValueError):
+            index = None
+        names = [
+            f"{row.get('label') or row.get('id')} (port {row.get('port')}, ~{float(row.get('estimated_gb') or 0.0):.1f} GB)"
+            for row in loaded_rows
+            if index is None or row.get('gpu_index') in (None, index)
+        ]
+        running = '; '.join(names) if names else 'other programs'
+        card = f'GPU {index}' if index is not None else 'the GPU'
+        return (
+            f'Refused: this load would take {card} to about {(used + need) / total * 100:.0f}% '
+            f'({used + need:.1f} of {total:.1f} GB), over the 90% limit. '
+            f'Already running there: {running}. Unload one first.'
+        )
+    return None
+
+
 def assess_load(
     server: dict[str, Any],
     cfg: dict[str, Any],
@@ -590,6 +622,11 @@ def assess_load(
                 f"which exceeds the configured max_vram_usage_gb limit of "
                 f"{normalize_hardware_settings(cfg.get('hardware_settings')).get('max_vram_usage_gb', 0.0):.1f} GB."
             ),
+        })
+    elif _card_over_budget(plan, loaded_rows) is not None:
+        plan.update({
+            'level': 'block',
+            'message': _card_over_budget(plan, loaded_rows),
         })
     elif float(plan.get('usage_ratio') or 0.0) >= 0.85:
         plan.update({

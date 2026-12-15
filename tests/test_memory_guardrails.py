@@ -118,7 +118,7 @@ def test_assess_load_rebalances_even_split_when_second_gpu_is_occupied(monkeypat
                 'name': 'NVIDIA GeForce RTX 4090 D',
                 'display_name': 'RTX 4090',
                 'vram_gb': 48.0,
-                'vram_free_gb': 23.4,
+                'vram_free_gb': 26.0,  # 90% card rule: 22 GB used + 19 GB share = 85%
             },
             {
                 'index': 1,

@@ -4201,6 +4201,13 @@ def _configured_per_slot(server: dict[str, Any]) -> int:
     return max(2048, int(server.get('context_size') or 8192)) // parallel
 
 
+def _audit_load_refusal(server_id: str, request: Request | None, reason: Any) -> None:
+    from core.load_audit import record
+
+    who = _request_client_label(request) if request is not None else 'unknown'
+    record('load', server_id, who, outcome='refused', detail=str(reason or ''))
+
+
 def _vram_load_block_detail(check: dict[str, Any]) -> dict[str, Any]:
     return {
         'error': 'insufficient_vram',
@@ -4904,6 +4911,7 @@ def server_load(server_id: str, request: Request, body: ServerLoadRequest | None
     # load_server_checkpoint under the load lock (avoid a second full scan).
     check = assess_load(server, cfg=cfg)
     if check.get('level') == 'block':
+        _audit_load_refusal(server_id, request, check.get('message'))
         raise HTTPException(status_code=400, detail=_vram_load_block_detail(check))
     result = load_server_checkpoint(
         server,
@@ -4913,6 +4921,7 @@ def server_load(server_id: str, request: Request, body: ServerLoadRequest | None
         skip_memory_check=True,
     )
     if not result.get('success'):
+        _audit_load_refusal(server_id, request, result.get('message') or result.get('error'))
         if result.get('already_loaded_elsewhere'):
             raise HTTPException(status_code=409, detail=duplicate_load_detail(result))
         raise HTTPException(
@@ -5978,8 +5987,11 @@ def external_launcher_patch(launcher_id: str, body: ExternalLauncherPatch) -> di
 
 
 @app.post('/api/servers/{server_id}/unload')
-def server_unload(server_id: str) -> dict[str, Any]:
+def server_unload(server_id: str, request: Request = None) -> dict[str, Any]:  # type: ignore[assignment]
+    from core.load_audit import record as _audit_record
     from core.load_progress import append_log
+
+    _audit_record('unload', server_id, _request_client_label(request) if request is not None else 'console-internal')
     from core.config import is_embedding_server
     from core.server_boot import eject_to_router_idle
     import time

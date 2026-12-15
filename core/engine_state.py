@@ -164,6 +164,9 @@ def note_engine_loaded(
     component_role: str | None = None,
 ) -> dict[str, Any]:
     """Runtime load only — config remembers engine on, not which checkpoint is in VRAM."""
+    from core.load_audit import record as _audit
+
+    _audit('load', server_id, loaded_by or component_label or 'unknown')
     if loaded_by or component_key or component_role:
         note_engine_active_client(
             server_id,
