@@ -15,6 +15,7 @@ def config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     path.write_text(
         json.dumps({
             'ui_port': 8900,
+            'lazy_router_start': False,
             'servers': [{
                 'id': 'gemma-31b-dflash',
                 'enabled': True,
@@ -384,3 +385,19 @@ def test_lazy_router_start_still_adopts_a_running_listener(config_file: Path, mo
     )
     results = engine_state.restore_engines()
     assert results[0]['action'] == 'adopted_idle'
+
+
+def test_lazy_router_start_is_the_default(config_file: Path, monkeypatch: pytest.MonkeyPatch):
+    """Ilan 16 Dec 2026: with no setting in config.json nothing starts with the Console."""
+    saved = json.loads(config_file.read_text(encoding='utf-8'))
+    saved.pop('lazy_router_start', None)
+    config_file.write_text(json.dumps(saved), encoding='utf-8')
+    calls: list[str] = []
+    monkeypatch.setattr(engine_state, 'tcp_port_open', lambda host, port: False)
+    monkeypatch.setattr(
+        'core.server_boot.start_router_listener',
+        lambda *args, **kwargs: calls.append('listen') or {'success': True},
+    )
+    results = engine_state.restore_engines()
+    assert calls == []
+    assert [r['action'] for r in results] == ['lazy_listener_deferred']

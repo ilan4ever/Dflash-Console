@@ -474,6 +474,24 @@ app.add_middleware(
 
 
 @app.middleware('http')
+async def remember_load_requester(request: Request, call_next):
+    """So logs/load-audit.log can say which program asked for a load or unload."""
+    from core import load_audit
+
+    if request.method != 'POST':
+        return await call_next(request)
+    client = request.client
+    token = load_audit.set_requester(
+        client.host if client else '', client.port if client else 0,
+        request.headers.get('user-agent', ''),
+    )
+    try:
+        return await call_next(request)
+    finally:
+        load_audit.reset_requester(token)
+
+
+@app.middleware('http')
 async def log_console_api_requests(request: Request, call_next):
     from core.api_access_log import record_api_call
     from core.client_identity import resolve_client_label

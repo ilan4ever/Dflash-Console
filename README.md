@@ -310,6 +310,13 @@ model; callers should poll `/api/servers/{id}/chat-ready` or retry a 503 marked
 `insufficient_vram`, the free/required VRAM, and an `unload_first` list. Console
 never silently kills unrelated GPU applications. See [docs/API.md](./docs/API.md)
 for request examples and the complete status/error matrix.
+#### Nothing loads at start
+
+Starting Console loads no model and starts no new engine listener; an engine comes up when a client asks
+Console for it. Engines already running are adopted and stay up. A program that calls an engine's own port
+(not Console) finds nothing there until the engine was asked for. Set `"lazy_router_start": false` in
+`config.json` to start the listeners of armed engines together with Console.
+
 #### A refused load (for apps that ask Console to load a model)
 
 Console does not try a load that cannot fit. It answers **HTTP 409** and the

@@ -24,6 +24,9 @@ _MODEL_SHARD_RE = re.compile(
 )
 
 _GUARDRAIL_CONTEXT_CAP = 32768
+# Drafter context + compute buffers, not in the file sizes. Measured 15 Dec 2026:
+# Gemma 31B quant + drafter + vision took +19.1 GB against an estimate of 16.56.
+_DRAFT_RUNTIME_GB = 1.5
 
 
 def _desktop_vram_reserve_gb(cfg: dict[str, Any]) -> float:
@@ -221,7 +224,9 @@ def _component_size_gb(row: dict[str, Any]) -> float:
 def _load_components(server: dict[str, Any], cfg: dict[str, Any]) -> dict[str, float]:
     """Find target/draft sizes without losing zero-byte GGUF shard headers."""
     adhoc_path = str(server.get('adhoc_model_path') or '').strip()
-    if adhoc_path:
+    target_path = str(server.get('target_path') or '').strip()
+    # A load naming the engine's own model still brings its drafter and vision file.
+    if adhoc_path and not (target_path and Path(adhoc_path) == Path(target_path)):
         return {
             'target_gb': _path_size_gb(adhoc_path),
             'draft_gb': 0.0,
@@ -307,6 +312,17 @@ def _vram_budget(cfg: dict[str, Any]) -> tuple[float, float, int]:
     )
 
 
+def _extra_runtime_gb(server: dict[str, Any], draft_gb: float) -> float:
+    """Vision projector and drafter buffers on top of weights and KV cache."""
+    adhoc = str(server.get('adhoc_model_path') or '').strip()
+    target = str(server.get('target_path') or '').strip()
+    if adhoc and not (target and Path(adhoc) == Path(target)):
+        return 0.0
+    mmproj = str(server.get('mmproj_path') or '').strip()
+    vision_gb = _path_size_gb(mmproj) if mmproj else 0.0
+    return round(vision_gb + (_DRAFT_RUNTIME_GB if draft_gb > 0 else 0.0), 2)
+
+
 def _estimate_load_gb(server: dict[str, Any], cfg: dict[str, Any]) -> float:
     components = _load_components(server, cfg)
     weights_gb = components['target_gb'] + components['draft_gb']
@@ -317,7 +333,8 @@ def _estimate_load_gb(server: dict[str, Any], cfg: dict[str, Any]) -> float:
     kv_gb = _estimate_kv_cache_gb(server, context)
     gpu_weights = components['target_gb'] * on_gpu + components['draft_gb']
     cpu_weights = weights_gb * (1.0 - on_gpu) * 0.25
-    return round(gpu_weights + kv_gb + cpu_weights, 2)
+    extra_gb = _extra_runtime_gb(server, components['draft_gb'])
+    return round(gpu_weights + kv_gb + cpu_weights + extra_gb, 2)
 
 
 def _load_plan(server: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
@@ -337,6 +354,8 @@ def _load_plan(server: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     kv_on_gpu = _kv_offload_enabled(server, hardware)
     gpu_kv_gb = kv_cache_gb if kv_on_gpu else 0.0
     cpu_kv_gb = 0.0 if kv_on_gpu else kv_cache_gb
+    extra_gb = _extra_runtime_gb(server, draft_gb)
+    need_gb = gpu_weights_gb + gpu_kv_gb + extra_gb
     devices = _gpu_snapshot(cfg)
     free_gb = round(sum(float(item.get('vram_free_gb') or 0.0) for item in devices), 2)
     total_gb = round(sum(float(item.get('vram_gb') or 0.0) for item in devices), 2)
@@ -348,7 +367,7 @@ def _load_plan(server: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         gpus=devices,
         hardware=hardware,
         context_size=context,
-        required_gb=gpu_weights_gb + gpu_kv_gb,
+        required_gb=need_gb,
         headroom_gb=headroom,
         tensor_split=str(server.get('tensor_split') or ''),
     )
@@ -366,7 +385,7 @@ def _load_plan(server: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         if device is not None:
             allocations.append({
                 **device,
-                'required_gb': round(gpu_weights_gb + gpu_kv_gb, 2),
+                'required_gb': round(need_gb, 2),
             })
     else:
         raw_shares = [
@@ -382,7 +401,7 @@ def _load_plan(server: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
             share = max(0.0, raw_share / share_total)
             allocations.append({
                 **device,
-                'required_gb': round((gpu_weights_gb + gpu_kv_gb) * share, 2),
+                'required_gb': round(need_gb * share, 2),
             })
 
     for allocation in allocations:
@@ -415,6 +434,7 @@ def _load_plan(server: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         'weights_gb': weights_gb,
         'gpu_weights_gb': gpu_weights_gb,
         'kv_cache_gb': kv_cache_gb,
+        'extra_gb': extra_gb,
         'gpu_kv_gb': gpu_kv_gb,
         'cpu_kv_gb': cpu_kv_gb,
         'gpu_layers': gpu_layers,
