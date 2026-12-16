@@ -2,7 +2,8 @@
     [int]$Port = 0,
     [switch]$Foreground,
     [switch]$Restart,
-    [switch]$NoElectron
+    [switch]$NoElectron,
+    [switch]$Autostart
 )
 
 $ErrorActionPreference = 'Stop'
@@ -225,6 +226,16 @@ function Start-DeveloperElectron {
 # closes the running app, stops the server, starts a fresh server, then opens
 # the developer Electron app directly (not via npm).
 # Pass -NoElectron to start the server only (browser UI at http://127.0.0.1:<port>/).
+
+# Windows sign-in start (Ilan 16 Dec 2026): bring the server up with no UI
+# window, and never close a running app or server. Also set by the env var
+# DFLASH_AUTOSTART=1 so the startup entry can stay as it is.
+if ($Autostart -or $env:DFLASH_AUTOSTART -eq '1') {
+    $alreadyUp = $false
+    try { $alreadyUp = [bool](Invoke-RestMethod -Uri "http://127.0.0.1:$targetPort/api/health" -TimeoutSec 2).success } catch { }
+    if (-not $alreadyUp) { Start-ConsoleServer -Port $targetPort }
+    exit 0
+}
 
 if ($NoElectron) {
     Stop-DflashApps

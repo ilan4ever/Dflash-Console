@@ -338,3 +338,49 @@ def test_restore_keeps_loaded_checkpoint_when_keep_on_exit(config_file: Path, mo
     assert results[0]['models'] == ['demo-model']
     assert release_calls == []
     assert json.loads(config_file.read_text(encoding='utf-8'))['servers'][0]['engine_on'] is True
+
+
+def test_restore_never_loads_a_model_at_start(config_file: Path, monkeypatch: pytest.MonkeyPatch):
+    """Ilan 16 Dec 2026: models load only when a client asks, never at Console start."""
+    def boom(*args, **kwargs):
+        raise AssertionError('a model load was called during Console start')
+
+    monkeypatch.setattr('core.server_boot.load_server_checkpoint', boom)
+    monkeypatch.setattr('core.server_boot.load_model', boom, raising=False)
+    monkeypatch.setattr('core.runtime.load_model', boom, raising=False)
+    monkeypatch.setattr(engine_state, 'tcp_port_open', lambda host, port: False)
+    monkeypatch.setattr(
+        'core.server_boot.start_router_listener',
+        lambda *args, **kwargs: {'success': True},
+    )
+    results = engine_state.restore_engines()
+    assert [r['action'] for r in results] == ['restarted_listener']
+
+
+def test_lazy_router_start_defers_listeners_until_a_client_asks(config_file: Path, monkeypatch: pytest.MonkeyPatch):
+    saved = json.loads(config_file.read_text(encoding='utf-8'))
+    saved['lazy_router_start'] = True
+    config_file.write_text(json.dumps(saved), encoding='utf-8')
+    calls: list[str] = []
+    monkeypatch.setattr(engine_state, 'tcp_port_open', lambda host, port: False)
+    monkeypatch.setattr(
+        'core.server_boot.start_router_listener',
+        lambda *args, **kwargs: calls.append('listen') or {'success': True},
+    )
+    results = engine_state.restore_engines()
+    assert calls == []
+    assert results[0]['action'] == 'lazy_listener_deferred'
+
+
+def test_lazy_router_start_still_adopts_a_running_listener(config_file: Path, monkeypatch: pytest.MonkeyPatch):
+    saved = json.loads(config_file.read_text(encoding='utf-8'))
+    saved['lazy_router_start'] = True
+    config_file.write_text(json.dumps(saved), encoding='utf-8')
+    monkeypatch.setattr(engine_state, 'tcp_port_open', lambda host, port: True)
+    monkeypatch.setattr(engine_state, 'probe_models', lambda api_url: [])
+    monkeypatch.setattr(
+        'core.server_boot.adopt_running_engine',
+        lambda *args, **kwargs: {'success': True, 'adopted': True},
+    )
+    results = engine_state.restore_engines()
+    assert results[0]['action'] == 'adopted_idle'

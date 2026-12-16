@@ -438,6 +438,12 @@ def restore_engines(*, cfg: dict[str, Any] | None = None) -> list[dict[str, Any]
             })
             continue
 
+        if config.get('lazy_router_start') is True:
+            # Ilan 16 Dec 2026: nothing starts with the Console. The listener
+            # (and any model) comes up when a client asks for this engine.
+            results.append({'server_id': server_id, 'action': 'lazy_listener_deferred'})
+            continue
+
         if is_embedding_server(server):
             # Embedding engines load their weights with the process, so an
             # armed engine has to be listening again after a restart: clients
