@@ -600,6 +600,7 @@ def _launch_signature(
         # Same rule as the preset: the router's --flash-attn wins over the preset's fa.
         'flash_attention': flash_attention_on(load, cache_v),
         'parallel_slots': effective_parallel_slots(server),
+        'kv_unified': load.get('kv_unified') is True,  # a change restarts the router
         'offload_kv_cache_to_gpu': hardware.get('offload_kv_cache_to_gpu') is not False,
         'model_id': str(server.get('model_id') or ''),
         'reasoning_effort': str(infer.get('reasoning_effort') or 'auto'),

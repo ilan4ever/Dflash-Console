@@ -321,6 +321,9 @@ def normalize_load_settings(raw: Any) -> dict[str, Any]:
         'flash_attention': flash is not False,
         'parallel_slots': max(1, min(16, int(raw.get('parallel_slots') or DEFAULT_LOAD_SETTINGS['parallel_slots']))),
     }
+    # One shared KV pool: any slot may use what the others leave free (llama-server --kv-unified).
+    if raw.get('kv_unified') is True:
+        result['kv_unified'] = True
     mode = str(raw.get('parallel_slots_mode') or 'auto').strip().lower()
     result['parallel_slots_mode'] = 'fixed' if mode == 'fixed' else 'auto'
     requested = raw.get('requested_parallel_slots')

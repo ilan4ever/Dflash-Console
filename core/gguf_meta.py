@@ -14,6 +14,9 @@ _GGUF_VALUE_SIZES = {
     5: 4,  # INT32
     6: 4,  # FLOAT32
     7: 1,  # BOOL
+    10: 8,  # UINT64
+    11: 8,  # INT64
+    12: 8,  # FLOAT64
 }
 
 
@@ -95,6 +98,9 @@ def read_gguf_metadata(
         5: ('<i', 4),
         6: ('<f', 4),
         7: ('<?', 1),
+        10: ('<Q', 8),
+        11: ('<q', 8),
+        12: ('<d', 8),
     }
     try:
         with target.open('rb') as handle:
