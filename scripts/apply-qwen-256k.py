@@ -3,6 +3,7 @@ Only through the Console API. Stops if the card would pass 90% or a slot is busy
 import json
 import subprocess
 import sys
+import time
 import urllib.request
 
 CONSOLE = 'http://127.0.0.1:8900'
@@ -29,8 +30,12 @@ if any(s.get('is_processing') for s in call(f'{ENGINE}/slots?model={ID}')):
 server = call(f'{CONSOLE}/api/servers/{ID}/status')['server']
 load = {**server['load_settings'], 'parallel_slots': 2, 'parallel_slots_mode': 'fixed', 'kv_unified': True}
 call(f'{CONSOLE}/api/servers/{ID}', {'context_max': 262144, 'context_size': 262144, 'load_settings': load}, 'PATCH')
-call(f'{CONSOLE}/api/servers/{ID}/unload', {})
-print('load:', json.dumps(call(f'{CONSOLE}/api/servers/{ID}/load', {}))[:300])
+# /reload restarts the router, which reads its context and slots only at start; /load keeps the old ones.
+print('reload:', json.dumps(call(f'{CONSOLE}/api/servers/{ID}/reload', {}))[:300])
+for _ in range(100):
+    if call(f'{ENGINE}/models')['data'][0]['status']['value'] != 'loading':
+        break
+    time.sleep(3)
 props = call(f'{ENGINE}/props?model={ID}')
 slots = call(f'{ENGINE}/slots?model={ID}')
 print('n_ctx', props['default_generation_settings']['n_ctx'], 'slots', [s['n_ctx'] for s in slots])

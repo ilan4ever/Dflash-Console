@@ -347,6 +347,16 @@ def unload_model(*, api_url: str, model_id: str) -> dict[str, Any]:
         return {'success': False, 'error': detail or str(exc), 'http_status': exc.code}
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError, ConnectionResetError, OSError) as exc:
         return {'success': False, 'error': str(exc)}
+    # The router answers before the instance has exited; a load sent in that gap
+    # was told "already loaded" and did nothing. Wait until it has let go.
+    for _ in range(120):
+        rows = _fetch_models_payload(api_url)
+        if not any(
+            str(row.get('id') or '') == model and _model_state(row) in ('loaded', 'running', 'unloading')
+            for row in rows
+        ):
+            break
+        time.sleep(0.25)
     return {'success': True, 'unloaded': True, 'model': model, 'response': payload}
 
 
