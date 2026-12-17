@@ -571,6 +571,22 @@ def plan_engine_gpu_launch(server: dict[str, Any], cfg: dict[str, Any]) -> dict[
 
 
 CARD_BUDGET_RATIO = 0.90
+# Ilan 17 Dec 2026 11:02: the RTX 4090 may fill to 95% (Qwen 4 + the Flow model; the shared context pool is
+# reserved at load, so it does not grow). Other cards stay at 90%. config 'card_budget' {"<index>": ratio} overrides.
+CARD_BUDGET_BY_NAME = {'4090': 0.95}
+
+
+def card_budget_ratio(cfg: dict[str, Any] | None, index: int | None, name: str) -> float:
+    over = (cfg or {}).get('card_budget') or {}
+    if index is not None and str(index) in over:
+        try:
+            return min(0.98, max(0.5, float(over[str(index)])))
+        except (TypeError, ValueError):
+            pass
+    for key, ratio in CARD_BUDGET_BY_NAME.items():
+        if key in str(name or ''):
+            return ratio
+    return CARD_BUDGET_RATIO
 
 
 def _card_over_budget(
@@ -579,7 +595,7 @@ def _card_over_budget(
     cfg: dict[str, Any] | None = None,
     server_id: str = '',
 ) -> dict[str, Any] | None:
-    """Refusal payload when this load would take a card past 90% of its total VRAM, else None."""
+    """Refusal payload when this load would take a card past its budget (90%, the 4090 95%) of total VRAM, else None."""
     from core.load_refusal import build_refusal, priority_of, role_of, running_rows
 
     for item in plan.get('allocations') or []:
@@ -589,12 +605,14 @@ def _card_over_budget(
         free = float(item.get('vram_free_gb') or 0.0)
         used = total - free
         need = float(item.get('required_gb') or 0.0)
-        if (used + need) / total <= CARD_BUDGET_RATIO:
-            continue
         try:
             index = int(item.get('index'))
         except (TypeError, ValueError):
             index = None
+        ratio = card_budget_ratio(cfg, index, str(item.get('name') or ''))
+        limit = f'{ratio * 100:.0f}%'
+        if (used + need) / total <= ratio:
+            continue
         here = [
             row for row in loaded_rows
             if index is None or row.get('gpu_index') in (None, index)
@@ -604,7 +622,7 @@ def _card_over_budget(
         card = f'GPU {index}' if index is not None else 'the GPU'
         message = (
             f'Refused: this load would take {card} to about {(used + need) / total * 100:.0f}% '
-            f'({used + need:.1f} of {total:.1f} GB), over the 90% limit. '
+            f'({used + need:.1f} of {total:.1f} GB), over the {limit} limit. '
             f'Already running there: {names}. Unload one first.'
         )
         reason = 'card_over_90'
@@ -616,7 +634,7 @@ def _card_over_budget(
             reason = 'lower_priority'
             message = (
                 f"Refused: {who} ({top['label']}) has higher priority on {card} and this load "
-                f'would take it to about {(used + need) / total * 100:.0f}% (over 90%). '
+                f'would take it to about {(used + need) / total * 100:.0f}% (over {limit}). '
                 f'The Console never unloads it automatically; unload a model yourself or load on another card.'
             )
         elif running and mine < min(r['priority'] for r in running):
