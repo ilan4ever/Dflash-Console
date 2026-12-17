@@ -202,3 +202,24 @@ def test_import_split_shards_into_existing_console_folder(tmp_path):
     assert (console / 'Laguna-S-2.1-UD-Q4_K_M-00002-of-00003.gguf').is_file()
     assert (console / 'Laguna-S-2.1-UD-Q4_K_M-00003-of-00003.gguf').is_file()
     assert result['library_path'].endswith('Laguna-S-2.1-UD-Q4_K_M-00001-of-00003.gguf')
+
+
+def test_link_import_endpoint_saves_library_to_config(tmp_path, monkeypatch):
+    """A linked folder must be saved in model_libraries, else /api/models never scans it."""
+    from starlette.testclient import TestClient
+
+    import api.app as app_module
+
+    source = tmp_path / 'translategemma'
+    source.mkdir()
+    (source / 'translategemma-12b-it.Q4_K_S.gguf').write_bytes(b'0' * 128)
+    cfg = {'dflash_root': str(tmp_path / 'dflash'), 'model_libraries': []}
+    saved = {}
+    monkeypatch.setattr(app_module, 'load_config', lambda: dict(cfg))
+    monkeypatch.setattr(app_module, '_save_config_checked', lambda c: saved.update(c))
+
+    client = TestClient(app_module.app, client=('127.0.0.1', 50000))
+    res = client.post('/api/model-libraries/import', json={'path': str(source), 'preset': 'dflash', 'mode': 'link'})
+    assert res.status_code == 200, res.text
+    paths = [str(row['path']).lower() for row in saved.get('model_libraries') or []]
+    assert str(source.resolve()).lower() in paths

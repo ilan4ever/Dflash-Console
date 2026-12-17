@@ -1830,15 +1830,33 @@ def model_library_import_plan(
 @app.post('/api/model-libraries/import')
 def model_library_import(body: LibraryImportRequest) -> dict[str, Any]:
     from core.library_import import import_library_folder
+    from core.model_paths import get_model_libraries
 
     try:
-        return import_library_folder(
+        cfg = load_config()
+        result = import_library_folder(
             body.path,
             preset=body.preset,
             mode=body.mode,
             overwrite=body.overwrite,
-            cfg=load_config(),
+            cfg=cfg,
         )
+        # Save the imported folder as a model library, so API-only callers see its models
+        # (the web UI saves it too; a duplicate path is merged by normalize_model_libraries).
+        lib = result.get('library') if isinstance(result, dict) else None
+        if result.get('success') and isinstance(lib, dict) and lib.get('path'):
+            rows = list(get_model_libraries(cfg))
+            known = {str(r.get('path') or '').lower() for r in rows}
+            if str(Path(str(lib['path'])).resolve()).lower() not in known:
+                rows.append({
+                    'label': str(lib.get('label') or Path(str(lib['path'])).name),
+                    'path': str(lib['path']),
+                    'preset': str(lib.get('preset') or 'dflash'),
+                    'enabled': True,
+                })
+                cfg['model_libraries'] = normalize_model_libraries(rows, cfg=cfg)
+                _save_config_checked(cfg)
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except OSError as exc:
