@@ -24,7 +24,7 @@ def _sizes(monkeypatch):
         {'role': 'target', 'path': server['target_path']}, {'role': 'draft', 'path': server['draft_path']},
     ])
     monkeypatch.setattr(guardrails, '_gpu_snapshot', lambda cfg: [
-        {'index': 0, 'name': 'RTX 4090 D', 'vram_gb': 48.0, 'vram_free_gb': 20.0},  # 4090 limit is 95% (17 Dec)
+        {'index': 0, 'name': 'RTX 4090 D', 'vram_gb': 48.0, 'vram_free_gb': 21.4},  # 4090 limit is 95% (17 Dec)
     ])
     monkeypatch.setattr(guardrails, 'count_loaded_console_engines', lambda c, exclude_server_id=None: (0, []))
 
