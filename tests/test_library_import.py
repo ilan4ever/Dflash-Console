@@ -223,3 +223,24 @@ def test_link_import_endpoint_saves_library_to_config(tmp_path, monkeypatch):
     assert res.status_code == 200, res.text
     paths = [str(row['path']).lower() for row in saved.get('model_libraries') or []]
     assert str(source.resolve()).lower() in paths
+
+
+def test_catalog_load_rescans_once_when_existing_file_is_missing_from_scan(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    import core.catalog_load as cl
+
+    gguf = tmp_path / 'm.gguf'
+    gguf.write_bytes(b'0' * 16)
+    calls = {'n': 0}
+
+    def fake_list(cfg=None):
+        calls['n'] += 1
+        return {'models': []}
+
+    monkeypatch.setattr(cl, 'list_local_models', fake_list)
+    with pytest.raises(HTTPException) as exc:
+        cl.execute_catalog_load(path=str(gguf), cfg={})
+    assert exc.value.status_code == 404
+    assert calls['n'] == 2

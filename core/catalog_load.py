@@ -124,6 +124,16 @@ def execute_catalog_load(
             (m for m in models if isinstance(m, dict) and str(m.get('path') or '') == resolved_path),
             None,
         )
+    if target is None and resolved_path and Path(resolved_path).is_file():
+        # A file that exists but is missing from a stale or still-warming scan: rescan once.
+        from core.local_models import invalidate_model_catalog_cache
+
+        invalidate_model_catalog_cache()
+        models = list_local_models(cfg=config).get('models') or []
+        target = next(
+            (m for m in models if isinstance(m, dict) and str(m.get('path') or '') == resolved_path),
+            None,
+        )
     if target is None and model_id:
         mid = str(model_id).strip().lower()
         target = next(
