@@ -263,6 +263,11 @@ def resolve_chat_server(cfg: dict[str, Any], model: str) -> dict[str, Any]:
             },
         )
     if len(matches) > 1:
+        # An exact server id names one engine profile; it wins over profiles
+        # that only share the same model file as an alias.
+        exact = [row for row in matches if str(row.get('id') or '').strip() == requested]
+        if len(exact) == 1:
+            return exact[0]
         labels = ', '.join(
             f"{row.get('label') or row.get('id')}"
             for row in matches[:6]

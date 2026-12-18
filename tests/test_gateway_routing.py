@@ -275,3 +275,12 @@ def test_gateway_list_models_includes_target_only_dflash_profiles(tmp_path, monk
     public_ids = {row['id'] for row in result['data'] if row['meta']['server_id'] == 'qwen3-8-27b-q6-k-l-dflash'}
     assert 'qwen3.8-27b-q6-k-l' in public_ids
     assert 'qwen3-8-27b-q6-k-l-dflash' not in public_ids
+
+
+def test_resolve_chat_server_exact_server_id_wins_over_shared_model(monkeypatch: pytest.MonkeyPatch):
+    # 19 Dec 2026: two profiles on the same model file made the exact id 'ambiguous'.
+    cfg = _cfg()
+    twin = dict(cfg['servers'][1], id='nexus-qwen38-27b', label='Qwen Local (TITAN)', port=8095)
+    cfg['servers'].append(twin)
+    assert resolve_chat_server(cfg, 'qwen3-8-27b-q6-k-l-dflash')['id'] == 'qwen3-8-27b-q6-k-l-dflash'
+    assert resolve_chat_server(cfg, 'nexus-qwen38-27b')['id'] == 'nexus-qwen38-27b'
