@@ -1201,7 +1201,9 @@ def normalize_server(entry: dict[str, Any]) -> dict[str, Any]:
     api_url = str(entry.get('api_url') or f'http://{host}:{port}/v1').strip().rstrip('/')
     idle_minutes = entry.get('idle_unload_minutes')
     if idle_minutes is None:
-        idle_seconds = int(entry.get('idle_unload_seconds') or 3600)
+        # No idle unload unless an entry asks for it: models stay loaded until an
+        # API call unloads them (Ilan 19 Dec 2026 01:07).
+        idle_seconds = int(entry.get('idle_unload_seconds') or 0)
         idle_minutes = max(0, round(idle_seconds / 60))
     target_path = str(entry.get('target_path') or '').strip()
     draft_path = str(entry.get('draft_path') or '').strip()

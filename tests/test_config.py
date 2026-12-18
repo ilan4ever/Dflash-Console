@@ -22,6 +22,11 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(entry['idle_unload_minutes'], 45)
         self.assertEqual(entry['api_url'], 'http://127.0.0.1:8090/v1')
 
+    def test_normalize_server_default_no_idle_unload(self):
+        # Models stay loaded until an API call unloads them (Ilan 19 Dec 2026 01:07).
+        entry = cfg.normalize_server({'id': 'new', 'profile': 'gemma-chat', 'port': 8090})
+        self.assertEqual(entry['idle_unload_minutes'], 0)
+
     def test_normalize_server_infers_gemma_12_ar_profile(self):
         entry = cfg.normalize_server({
             'id': 'gemma-12b-ar',
