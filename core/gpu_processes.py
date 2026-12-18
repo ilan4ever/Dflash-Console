@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import base64
 import http.client
 import json
 import threading
 import os
 import re
-import secrets
 import socket
-import struct
 import subprocess
 import sys
 import time
@@ -1424,144 +1421,61 @@ def _read_speak_stt_active_model(*, command_line: str = '', max_age_seconds: flo
     return model
 
 
-_STT_WS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
-_STT_WS_CACHE_TTL = 5.0
+_STT_STATUS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+# Echo's dictation is live while we look, so ask at most once a minute.
+_STT_STATUS_CACHE_TTL = 60.0
+_ECHO_STATUS_URL = 'http://127.0.0.1:3737/api/v2/dictation/status'
 
 
-def _ws_send_text_frame(sock: socket.socket, text: str) -> None:
-    payload = text.encode('utf-8')
-    mask = secrets.token_bytes(4)
-    masked = bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload))
-    header = bytearray([0x81])
-    length = len(payload)
-    if length <= 125:
-        header.append(0x80 | length)
-    elif length <= 65535:
-        header.append(0x80 | 126)
-        header.extend(struct.pack('!H', length))
-    else:
-        header.append(0x80 | 127)
-        header.extend(struct.pack('!Q', length))
-    header.extend(mask)
-    header.extend(masked)
-    sock.sendall(header)
+def _echo_api_token() -> str:
+    appdata = os.environ.get('APPDATA') or str(Path.home() / 'AppData' / 'Roaming')
+    candidates = [
+        Path(appdata) / 'onevoice-speak-dev' / 'local-api-token',
+        Path(appdata) / 'onevoice-speak' / 'local-api-token',
+        Path.home() / '.config' / 'onevoice-speak-dev' / 'local-api-token',
+        Path.home() / '.config' / 'onevoice-speak' / 'local-api-token',
+    ]
+    for path in candidates:
+        try:
+            token = path.read_text(encoding='utf-8').strip()
+        except OSError:
+            continue
+        if token:
+            return token
+    return ''
 
 
-def _ws_recv_text_frame(sock: socket.socket) -> str:
-    header = sock.recv(2)
-    if len(header) < 2:
-        return ''
-    opcode = header[0] & 0x0F
-    masked = bool(header[1] & 0x80)
-    length = header[1] & 0x7F
-    if length == 126:
-        length = struct.unpack('!H', sock.recv(2))[0]
-    elif length == 127:
-        length = struct.unpack('!Q', sock.recv(8))[0]
-    mask_key = sock.recv(4) if masked else b''
-    payload = bytearray(sock.recv(length))
-    if masked and mask_key:
-        payload = bytearray(byte ^ mask_key[index % 4] for index, byte in enumerate(payload))
-    if opcode == 0x8:
-        return ''
-    if opcode != 0x1:
-        return ''
-    return payload.decode('utf-8', errors='replace')
+def _probe_onevoice_stt_status(host: str = '127.0.0.1', port: int = 2711, *, timeout: float = 3.0) -> dict[str, Any]:
+    """Read OneVoice Echo's speech model state from its HTTP status API.
 
-
-def _probe_onevoice_stt_status(host: str = '127.0.0.1', port: int = 2711, *, timeout: float = 2.5) -> dict[str, Any]:
-    """Read live model readiness from OneVoice speak_stt's local WebSocket."""
+    Never opens the speak_stt WebSocket: each such connect starts a dictation
+    session in Echo and disturbed live dictation (8 Dec 2026). Cached for a minute.
+    """
     cache_key = f'{host}:{int(port)}'
     now = time.time()
-    cached_at, cached = _STT_WS_CACHE.get(cache_key, (0.0, {}))
-    ttl = 0.4 if cached.get('loading') else _STT_WS_CACHE_TTL
-    if cached and (now - cached_at) < ttl:
+    cached_at, cached = _STT_STATUS_CACHE.get(cache_key, (0.0, {}))
+    if cached_at and (now - cached_at) < _STT_STATUS_CACHE_TTL:
         return dict(cached)
 
     result: dict[str, Any] = {}
-    if not tcp_port_open(host, port):
-        _STT_WS_CACHE[cache_key] = (now, result)
-        return result
+    token = _echo_api_token()
+    if token:
+        try:
+            req = urllib.request.Request(_ECHO_STATUS_URL, headers={'Authorization': f'Bearer {token}'})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = json.loads(resp.read().decode('utf-8', errors='replace') or '{}')
+            data = payload.get('data') if isinstance(payload, dict) else None
+            if isinstance(data, dict):
+                model = str(data.get('model') or '').strip()
+                if data.get('starting'):
+                    result = {'model': model, 'model_loaded': False, 'loading': True, 'device': '', 'error': ''}
+                elif data.get('active') and model:
+                    result = {'model': model, 'model_loaded': True, 'loading': False, 'device': '', 'error': ''}
+        except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
+            result = {}
 
-    sock: socket.socket | None = None
-    try:
-        sock = socket.create_connection((host, int(port)), timeout=timeout)
-        sock.settimeout(timeout)
-        ws_key = base64.b64encode(secrets.token_bytes(16)).decode('ascii')
-        request = (
-            f'GET / HTTP/1.1\r\n'
-            f'Host: {host}:{int(port)}\r\n'
-            f'Upgrade: websocket\r\n'
-            f'Connection: Upgrade\r\n'
-            f'Sec-WebSocket-Key: {ws_key}\r\n'
-            f'Sec-WebSocket-Version: 13\r\n'
-            f'\r\n'
-        )
-        sock.sendall(request.encode('ascii'))
-        response = b''
-        while b'\r\n\r\n' not in response and len(response) < 65536:
-            chunk = sock.recv(4096)
-            if not chunk:
-                break
-            response += chunk
-        if b' 101 ' not in response:
-            _STT_WS_CACHE[cache_key] = (now, result)
-            return result
-
-        _ws_send_text_frame(sock, json.dumps({'config': {}}))
-        model = ''
-        model_loaded = False
-        loading = False
-        error = ''
-        device = ''
-        for _ in range(6):
-            text = _ws_recv_text_frame(sock)
-            if not text:
-                break
-            try:
-                payload = json.loads(text)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(payload, dict):
-                continue
-            status = str(payload.get('status') or '').lower()
-            if payload.get('model_loaded') is True:
-                model_loaded = True
-            if payload.get('model'):
-                model = str(payload.get('model') or '').strip()
-            if payload.get('device'):
-                device = str(payload.get('device') or '').strip()
-            if status in {'loading-model', 'loading'}:
-                loading = True
-            if status == 'model-ready':
-                model_loaded = True
-                loading = False
-            if status == 'error' or payload.get('error'):
-                error = str(payload.get('error') or payload.get('message') or '').strip()
-                model_loaded = False
-                loading = False
-            if model_loaded and model:
-                break
-
-        if model_loaded or loading or error:
-            result = {
-                'model': model,
-                'model_loaded': model_loaded,
-                'loading': loading and not model_loaded,
-                'device': device,
-                'error': error,
-            }
-    except OSError:
-        result = {}
-    finally:
-        if sock is not None:
-            try:
-                sock.close()
-            except OSError:
-                pass
-
-    _STT_WS_CACHE[cache_key] = (time.time(), result)
-    return result
+    _STT_STATUS_CACHE[cache_key] = (time.time(), result)
+    return dict(result)
 
 
 def _is_lmstudio_chromium_helper(command_line: str) -> bool:
