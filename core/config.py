@@ -1323,6 +1323,7 @@ def normalize_runtime(entry: dict[str, Any]) -> dict[str, Any]:
         'vram_budget_mb': max(0, int(entry.get('vram_budget_mb') or 0)),
         'allow_cpu_fallback': entry.get('allow_cpu_fallback') is not False,
         'enabled': entry.get('enabled', True) is not False,
+        **({'keep_loaded': True} if entry.get('keep_loaded') else {}),
         # STT-specific settings (faster-whisper + whisper.cpp)
         'compute_type': str(entry.get('compute_type') or 'auto').strip(),
         'language': str(entry.get('language') or '').strip(),

@@ -88,3 +88,11 @@ def test_transcribe_reports_why_on_demand_load_failed(monkeypatch, tmp_path):
     result = fw.FasterWhisperRuntimeAdapter().transcribe(b'RIFF')
     assert result['success'] is False
     assert 'default model did not load' in result['error']
+
+
+def test_config_save_keeps_keep_loaded():
+    """PUT /api/config runs every runtimes[] row through normalize_runtime (OMAN, 19 Dec: True -> None)."""
+    from core.config import normalize_runtime
+
+    assert normalize_runtime({'runtime_id': 'faster-whisper', 'keep_loaded': True})['keep_loaded'] is True
+    assert 'keep_loaded' not in normalize_runtime({'runtime_id': 'faster-whisper'})
