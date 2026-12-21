@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from core.config import ROOT
+from core.low_data import low_data_on
 
 logger = logging.getLogger(__name__)
 
@@ -242,6 +243,8 @@ def get_or_fetch_detail(
 
 
 def _schedule_detail_refresh(repo_id: str, category: str, fetcher: Callable[[], dict[str, Any]]) -> None:
+    if low_data_on():
+        return
     key = f'detail|{_detail_key(repo_id, category)}'
     with _lock:
         if key in _refreshing:
@@ -263,6 +266,8 @@ def _schedule_detail_refresh(repo_id: str, category: str, fetcher: Callable[[], 
 
 
 def _schedule_refresh(key: str, fetcher: Callable[[], dict[str, Any]]) -> None:
+    if low_data_on():
+        return
     with _lock:
         if key in _refreshing:
             return
@@ -618,6 +623,9 @@ def warm_hf_catalog_cache() -> None:
     from core.huggingface import search_models
 
     preload_hf_catalog_cache()
+    if low_data_on():
+        logger.info('low data mode: hf catalog refresh skipped')
+        return
 
     def warm_one(category: str) -> None:
         try:

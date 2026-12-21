@@ -13,6 +13,7 @@ import urllib.parse
 from typing import Any
 
 from core.config import ROOT
+from core.low_data import low_data_on
 from core.huggingface import HF_API
 
 logger = logging.getLogger(__name__)
@@ -827,6 +828,8 @@ def _fetch_source_pages(source: dict[str, Any]) -> None:
     added = stored_count
     completed = False
     while url and (not max_models or added < max_models):
+        if low_data_on():  # switched on in the middle: the next page is saved and read later
+            break
         try:
             payload, next_url = _request_json_page(url, timeout=_PAGE_TIMEOUT)
         except urllib.error.HTTPError as exc:
@@ -880,6 +883,9 @@ def _fetch_source_pages(source: dict[str, Any]) -> None:
 def build_hf_catalog_index(*, force: bool = False) -> None:
     """Page Hugging Face into the local index. Safe to call from a background thread."""
     global _building
+    if low_data_on():
+        logger.info('low data mode: hf catalog index refresh skipped')
+        return
     with _lock:
         if _building:
             return
