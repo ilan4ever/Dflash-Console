@@ -173,6 +173,7 @@
       previewData = null;
       if (pathEl) pathEl.textContent = pathLabel || 'This PC';
       if (upBtn) upBtn.disabled = !currentPath;
+      updateAddButton();
       renderRoots(data.quick_roots);
       renderList(data.entries);
       void loadPreview();
@@ -234,13 +235,30 @@
     populatePresetSelect(browsePreset);
     updateSubtitle();
     openModal();
+    updateAddButton();
     void loadDirectory('');
     void updateImportHint();
   }
 
+  function updateAddButton() {
+    const btn = document.getElementById('libraryBrowseAdd');
+    if (!btn) return;
+    const atRoot = !currentPath;
+    btn.disabled = atRoot;
+    btn.title = atRoot ? 'Open a drive or folder first' : '';
+    let hint = document.getElementById('libraryBrowseAddHint');
+    if (!hint) {
+      hint = document.createElement('span');
+      hint.id = 'libraryBrowseAddHint';
+      hint.className = 'lm-hint';
+      btn.insertAdjacentElement('afterend', hint);
+    }
+    hint.textContent = atRoot ? 'Open a drive or folder first' : '';
+  }
+
   function addCurrentFolder() {
     if (!currentPath) {
-      toast('Open a folder first — This PC cannot be added', false);
+      toast('Open a drive or folder first', false);
       return;
     }
     const preview = previewData || {};

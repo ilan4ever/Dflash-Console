@@ -1171,6 +1171,20 @@ def _hf_engine_adapter(server_id: str) -> Any:
     return get_runtime_adapter(sid)
 
 
+def _synthetic_engine_stub(cfg: dict[str, Any], server_id: str) -> dict[str, Any] | None:
+    """Row for vllm / transformers / freetoken when no configured server has that id.
+
+    The Engines page lists these runtimes as rows; its status polls must not 404.
+    """
+    if get_server(cfg, server_id) or _hf_engine_adapter(server_id) is None:
+        return None
+    sid = str(server_id).strip().lower()
+    for row in _adapter_engine_rows_cached():
+        if str(row.get('id') or '').lower() == sid:
+            return dict(row)
+    return {'id': sid, 'status': 'stopped', 'loaded_models': []}
+
+
 def _hf_engine_profile(cfg: dict[str, Any], runtime_id: str) -> dict[str, Any]:
     for entry in list_runtimes(cfg):
         if str(entry.get('runtime_id') or '') == runtime_id:
@@ -3764,6 +3778,9 @@ async def server_status(server_id: str) -> dict[str, Any]:
     from core.runtime import build_server_status
 
     cfg = load_config()
+    stub = _synthetic_engine_stub(cfg, server_id)
+    if stub is not None:
+        return {'success': True, 'server': stub}
     server = _require_server(cfg, server_id)
 
     def _build_one() -> dict[str, Any]:
@@ -3777,6 +3794,9 @@ def server_chat_ready(server_id: str) -> dict[str, Any]:
     from core.chat_ready import assess_server_chat_ready
 
     cfg = load_config()
+    stub = _synthetic_engine_stub(cfg, server_id)
+    if stub is not None:
+        return {'success': True, 'server_id': server_id, 'ready': False, 'reason': 'not a llama engine row'}
     server = _require_server(cfg, server_id)
     result = assess_server_chat_ready(server, cfg=cfg)
     return {'success': True, 'server_id': server_id, **result}
@@ -4990,6 +5010,8 @@ def server_inference_stats(server_id: str) -> dict[str, Any]:
     from core.runtime import _SERVER_STATUS_CACHE
 
     cfg = load_config()
+    if _synthetic_engine_stub(cfg, server_id) is not None:
+        return {'success': True, 'server_id': server_id, 'status': 'runtime', 'inference_stats': {}}
     server = _require_server(cfg, server_id)
     if is_embedding_server(server):
         # A router embedding engine autoloads its model to answer /slots, so a

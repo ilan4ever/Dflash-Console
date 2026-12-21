@@ -161,9 +161,9 @@
       selectAll.indeterminate = false;
     }
     if (results) results.innerHTML = '<div class="lm-search-empty">Scanning this PC for model folders…</div>';
-    if (subtitle) subtitle.textContent = 'Searching common install locations, caches, and user folders…';
+    if (subtitle) subtitle.textContent = 'Still scanning… a large folder can take a minute or two.';
     try {
-      const data = await api(`/api/model-libraries/scan?preset=${encodeURIComponent(scanPreset)}`);
+      const data = await api(`/api/model-libraries/scan?preset=${encodeURIComponent(scanPreset)}`, { timeoutMs: 180000 });
       candidates = data.candidates || [];
       selectedPaths = new Set();
       if (subtitle) {
