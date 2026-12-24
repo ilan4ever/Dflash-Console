@@ -22,6 +22,7 @@ from core.model_paths import (
     get_model_libraries,
     storage_presets,
 )
+from core.model_discovery import forget_library_summaries
 from core.model_stack import resolve_model_stack
 
 _CATALOG_CACHE: dict[str, Any] | None = None
@@ -2458,6 +2459,7 @@ def invalidate_model_catalog_cache() -> None:
     _CATALOG_CACHE_PLAIN = None
     _CATALOG_CACHE_PLAIN_AT = 0.0
     _CATALOG_CACHE_PLAIN_KEY = ''
+    forget_library_summaries()
 
 
 def warm_model_catalog(*, cfg: dict[str, Any] | None = None) -> None:
