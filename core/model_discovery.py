@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -279,6 +280,77 @@ def summarize_library_path(path: str | Path, preset: str = 'custom') -> dict[str
         'size_gb': _size_gb(list(best.get('files') or [])),
         'label_hint': _label_for(preset, root, model_type, count, samples) if count else _STORAGE_PRESETS.get(preset, {}).get('label', root.name),
     }
+
+
+# Library counts for callers that poll (Settings, GET /api/hardware).  A scan
+# walks the whole folder several times, which takes many seconds on a library
+# with tens of thousands of files, so polls share one remembered answer.
+_SUMMARY_MIN_TTL_SECONDS = 30.0
+_SUMMARY_TTL_PER_SCAN_SECOND = 40.0
+_SUMMARY_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+_SUMMARY_GUARD = threading.Lock()
+# One scan at a time, whatever the number of callers or libraries.
+_SUMMARY_SCAN_LOCK = threading.Lock()
+
+
+def summary_ttl(scan_seconds: float) -> float:
+    """How long an answer stays fresh: scanning takes at most 1/40 of the time."""
+    return max(_SUMMARY_MIN_TTL_SECONDS, scan_seconds * _SUMMARY_TTL_PER_SCAN_SECOND)
+
+
+def _scan_summary(key: tuple[str, str]) -> dict[str, Any]:
+    """Scan one library and remember it.  Caller holds ``_SUMMARY_SCAN_LOCK``."""
+    started = time.monotonic()
+    value = summarize_library_path(*key)
+    finished = time.monotonic()
+    with _SUMMARY_GUARD:
+        _SUMMARY_CACHE[key] = {
+            'value': value,
+            'expires': finished + summary_ttl(finished - started),
+            'refreshing': False,
+        }
+    return value
+
+
+def _refresh_summary(key: tuple[str, str]) -> None:
+    try:
+        with _SUMMARY_SCAN_LOCK:
+            _scan_summary(key)
+    except Exception:
+        # Keep the old answer and try again later, not on the next poll.
+        with _SUMMARY_GUARD:
+            entry = _SUMMARY_CACHE.get(key)
+            if entry is not None:
+                entry['expires'] = time.monotonic() + _SUMMARY_MIN_TTL_SECONDS
+                entry['refreshing'] = False
+
+
+def library_summary(path: str | Path, preset: str = 'custom') -> dict[str, Any]:
+    """:func:`summarize_library_path` for polling callers.
+
+    The first caller waits for the scan.  Later callers get the remembered
+    answer at once; when it is old, one background scan renews it.
+    """
+    key = (str(path), str(preset))
+    refresh = False
+    with _SUMMARY_GUARD:
+        entry = _SUMMARY_CACHE.get(key)
+        if entry is not None:
+            value = dict(entry['value'])
+            if time.monotonic() >= entry['expires'] and not entry['refreshing']:
+                entry['refreshing'] = refresh = True
+    if entry is not None:
+        if refresh:
+            threading.Thread(
+                target=_refresh_summary, args=(key,), name='library-summary', daemon=True,
+            ).start()
+        return value
+    with _SUMMARY_SCAN_LOCK:
+        with _SUMMARY_GUARD:
+            entry = _SUMMARY_CACHE.get(key)
+            if entry is not None:
+                return dict(entry['value'])
+        return dict(_scan_summary(key))
 
 
 def _sidecar_files(path: Path) -> list[Path]:

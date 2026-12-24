@@ -2118,17 +2118,39 @@
     navigator.clipboard.writeText(lines.join('\n')).then(() => toast('Hardware info copied'));
   }
 
+  const POLL_MS = 4000;
+  const POLL_BACKGROUND_MS = 15000;
+
+  function pollDelay(lastCallMs = 0) {
+    // The desktop app turns background throttling off, so its window never
+    // reports itself hidden; focus tells whether someone is working in it.
+    const base = document.hidden || !document.hasFocus() ? POLL_BACKGROUND_MS : POLL_MS;
+    // A slow backend gets a rest four times as long as its last answer took.
+    return Math.max(base, lastCallMs * 4);
+  }
+
   function startPolling() {
-    if (pollTimer) return;
-    pollTimer = window.setInterval(() => {
-      if (document.body.dataset.activeView !== 'settings') return;
-      void fetchHardware({ retries: 1 }).catch(() => {});
-    }, 4000);
+    if (pollTimer || document.body.dataset.activeView !== 'settings') return;
+    scheduleNextPoll();
+  }
+
+  /** The next poll is set only when the last one has ended: never two at once. */
+  function scheduleNextPoll(lastCallMs = 0) {
+    const timer = window.setTimeout(async () => {
+      let callMs = 0;
+      if (!document.hidden && document.body.dataset.activeView === 'settings') {
+        const started = Date.now();
+        await fetchHardware({ retries: 1 }).catch(() => {});
+        callMs = Date.now() - started;
+      }
+      if (pollTimer === timer) scheduleNextPoll(callMs);
+    }, pollDelay(lastCallMs));
+    pollTimer = timer;
   }
 
   function stopPolling() {
     if (!pollTimer) return;
-    clearInterval(pollTimer);
+    window.clearTimeout(pollTimer);
     pollTimer = null;
   }
 

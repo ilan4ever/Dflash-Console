@@ -35,11 +35,11 @@ def get_hardware_payload(*, cfg: dict[str, Any] | None = None) -> dict[str, Any]
 
     libraries = get_model_libraries(config)
     download_library = get_download_library(config)
-    from core.model_discovery import summarize_library_path
+    from core.model_discovery import library_summary
     enriched_libraries = []
     for row in libraries:
-        stats = summarize_library_path(row.get('path') or '', str(row.get('preset') or 'custom'))
-        enriched_libraries.append({**row, **stats})
+        summary = library_summary(row.get('path') or '', str(row.get('preset') or 'custom'))
+        enriched_libraries.append({**row, **summary})
     studio_root = Path(__file__).resolve().parent.parent
     total_vram = round(
         sum(float(item.get('vram_total_gb') or item.get('vram_gb') or 0) for item in merged_gpus),
