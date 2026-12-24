@@ -1791,8 +1791,10 @@ def scan_model_libraries(
     preset: str = Query('custom'),
     q: str = Query('', max_length=200),
 ) -> dict[str, Any]:
-    from core.model_discovery import scan_for_preset
+    from core.model_discovery import forget_library_summaries, scan_for_preset
 
+    # "Scan again" is a manual rescan: the Settings counts are renewed too.
+    forget_library_summaries()
     return scan_for_preset(preset, query=q, cfg=load_config())
 
 
@@ -1875,6 +1877,9 @@ def model_library_import(body: LibraryImportRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except OSError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+    finally:
+        # Even a failed move can have changed some files.
+        invalidate_model_catalog_cache()
 
 
 @app.get('/api/hardware')

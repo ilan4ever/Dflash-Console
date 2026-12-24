@@ -289,6 +289,8 @@ _SUMMARY_MIN_TTL_SECONDS = 30.0
 _SUMMARY_TTL_PER_SCAN_SECOND = 40.0
 _SUMMARY_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 _SUMMARY_GUARD = threading.Lock()
+# Grows each time model files change, so a scan that overlapped a change is not kept.
+_SUMMARY_GENERATION = 0
 # One scan at a time, whatever the number of callers or libraries.
 _SUMMARY_SCAN_LOCK = threading.Lock()
 
@@ -298,17 +300,28 @@ def summary_ttl(scan_seconds: float) -> float:
     return max(_SUMMARY_MIN_TTL_SECONDS, scan_seconds * _SUMMARY_TTL_PER_SCAN_SECOND)
 
 
+def forget_library_summaries() -> None:
+    """Model files changed: the next caller scans again."""
+    global _SUMMARY_GENERATION
+    with _SUMMARY_GUARD:
+        _SUMMARY_GENERATION += 1
+        _SUMMARY_CACHE.clear()
+
+
 def _scan_summary(key: tuple[str, str]) -> dict[str, Any]:
     """Scan one library and remember it.  Caller holds ``_SUMMARY_SCAN_LOCK``."""
+    with _SUMMARY_GUARD:
+        generation = _SUMMARY_GENERATION
     started = time.monotonic()
     value = summarize_library_path(*key)
     finished = time.monotonic()
     with _SUMMARY_GUARD:
-        _SUMMARY_CACHE[key] = {
-            'value': value,
-            'expires': finished + summary_ttl(finished - started),
-            'refreshing': False,
-        }
+        if generation == _SUMMARY_GENERATION:
+            _SUMMARY_CACHE[key] = {
+                'value': value,
+                'expires': finished + summary_ttl(finished - started),
+                'refreshing': False,
+            }
     return value
 
 
