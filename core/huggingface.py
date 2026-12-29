@@ -265,6 +265,7 @@ def _http_bytes_curl(url: str, *, timeout: float, headers: dict[str, str]) -> tu
             capture_output=True,
             timeout=budget + 5.0,
             check=False,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
     except subprocess.TimeoutExpired as exc:
         raise TimeoutError(f'timed out after {budget}s') from exc

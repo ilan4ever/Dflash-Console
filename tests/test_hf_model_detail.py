@@ -201,3 +201,23 @@ def test_get_or_fetch_detail_does_not_cache_partial(monkeypatch, tmp_path: Path)
     )
     assert payload.get('partial') is True
     assert cache.get_cached_detail(repo_id='google/gemma-4-26B-A4B-it', category='all') is None
+
+
+def test_curl_starts_without_a_window(monkeypatch):
+    """A server without a console must not flash one window per request."""
+    import shutil
+    import subprocess
+
+    from core import huggingface
+
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(cmd, 0, stdout=b'HTTP/1.1 200 OK\r\n\r\nok', stderr=b'')
+
+    monkeypatch.setattr(shutil, 'which', lambda name: 'curl')
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    monkeypatch.setattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000, raising=False)
+    huggingface._http_bytes_curl('https://example.test/x', timeout=5, headers={})
+    assert seen.get('creationflags') == 0x08000000
