@@ -343,3 +343,17 @@ def test_write_server_preset_translategemma_disables_jinja_and_draft(tmp_path, m
     assert 'model-draft' not in text
     assert 'mmproj' not in text
     assert profile_uses_jinja('translategemma') is False
+
+
+def test_server_preset_caps_the_prompt_cache_in_ram(tmp_path, monkeypatch):
+    """llama-server's default keeps 8192 MiB of old prompts ("ram:llama-server 8512")."""
+    gguf = tmp_path / 'Qwen3.5-4B-Q8_0.gguf'
+    gguf.write_bytes(b'fake')
+    monkeypatch.setattr('core.model_presets.PRESET_DIR', tmp_path / 'presets')
+
+    text = write_server_preset({
+        'id': 'q', 'model_id': 'q', 'profile': 'qwen-ar', 'context_size': 8192,
+        'target_path': str(gguf), 'gpu_device': 'auto',
+    }).read_text(encoding='utf-8')
+
+    assert 'cache-ram = 1024' in text.split('[q]')[0]

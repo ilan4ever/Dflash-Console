@@ -384,6 +384,7 @@ def write_server_preset(
         f"cache-type-k = {cache_k}",
         f"cache-type-v = {cache_v}",
         f"np = {int(load.get('parallel_slots') or 4)}",
+        'cache-ram = 1024',  # MiB of old prompts kept in RAM; llama.cpp's default 8192 was never reused here
         *(['kv-unified = true'] if load.get('kv_unified') else []),
     ]
     if is_embed:
